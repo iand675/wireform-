@@ -4590,7 +4590,9 @@ tokenizeBSIO !bs !off0 !len !svgD0 !svgH0 !tb = go off0 svgD0 svgH0
               let !(ElementStack esArr esCnt _) = tbStack tb
               n <- readByteArray esCnt 0 :: IO Int
               cur <- readSmallArray esArr (n - 1)
-              when (tbBuildDOM tb) $ pushText (nodeChildren cur) t
+              when (tbBuildDOM tb) $ do
+                let children = if nodeIsTemplate cur then nodeTemplateContents cur else nodeChildren cur
+                pushText children t
               tbEmitEvent tb (TreeText t)
               if not (isWSByte firstByte)
                 then writeScalar scalars sFramesetOk 0
