@@ -184,7 +184,7 @@ producing nothing (the payload reader runs after).
 readSlotAndTag :: forall a. ForyTypeId a => D.DecodeM ()
 readSlotAndTag = do
   hdr <- D.readByteD
-  if hdr `mod` 2 == 0 && hdr /= 0x02
+  if hdr .&. 0xc0 == 0x40 || (hdr `mod` 2 == 0 && hdr /= 0x02)
     then D.failD ("Fory.Direct: bad header byte " ++ show hdr)
     else do
       slot <- D.readByteD

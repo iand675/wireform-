@@ -177,6 +177,28 @@ case where the wire format diverges:
 cabal test wireform-fory:wireform-fory-interop-fuzz -fpython-interop
 ```
 
+## Fory 2.0 xlang preview
+
+Use `encodeV2` and `decodeV2` explicitly for generation-2 xlang frames.
+They handle in-band nulls, numeric and boolean scalars represented by `Value`,
+strings, and name-registered same-schema structs with scalar fields and class
+version checking. Register a `StructSchema` with `registerV2Struct` and pass the
+resulting registry to both calls. Use the canonical snake_case wire names in the
+schema and the matching `RegisteredStructVal`. Use `emptyV2StructRegistry`
+for standalone scalars.
+
+```haskell
+encodeV2 emptyV2StructRegistry (VarInt32Val 42)
+  >>= decodeV2 emptyV2StructRegistry
+-- Right (VarInt32Val 42)
+```
+
+The preview is checked against the
+[Apache Fory Rust implementation at f25a91a2](https://github.com/apache/fory/commit/f25a91a2e34151439868665c535a8b53cd9a4187).
+Reference tracking, collections, arrays, out-of-band buffers, other struct
+registration modes, and shared TypeDef schema evolution are outside this API's
+supported subset. The existing codec APIs use the pyfory 0.17 wire format.
+
 ## Testing
 
 The per-format suite (Hedgehog + HUnit) lives in `test/`:

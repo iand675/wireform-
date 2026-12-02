@@ -309,7 +309,7 @@ readByte bs !off
 
 readBytes :: Int -> ByteString -> Int -> Either String (ByteString, Int)
 readBytes !n !bs !off
-  | off + n > BS.length bs = Left "Fory.Encoding.readBytes: truncated"
+  | n < 0 || off < 0 || n > BS.length bs - off = Left "Fory.Encoding.readBytes: truncated"
   | otherwise =
       let !slice = BSU.unsafeTake n (BSU.unsafeDrop off bs)
       in Right (slice, off + n)

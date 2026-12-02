@@ -24,6 +24,7 @@ and pools are local to one decode call so this is safe.
 module Fory.Decode (
   decode,
   decodeWith,
+  decodeV2,
   decodeValueSlot,
   decodeTypedPayload,
   decodePayloadFor,
@@ -64,7 +65,7 @@ module Fory.Decode (
   peekVarint64Raw,
 ) where
 
-import Control.Exception (Exception, throwIO, try)
+import Control.Exception (ErrorCall, Exception, catch, evaluate, throwIO, try)
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -78,6 +79,7 @@ import Data.IntMap.Strict qualified as IM
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.Encoding.Error (UnicodeException)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Vector.Mutable qualified as VM
@@ -346,9 +348,12 @@ readVaruint32D = DecodeM $ \d -> do
             b <- peekByteOff (decBase d) pos :: IO Word8
             let !chunk = (fromIntegral (b .&. 0x7F) :: Word32) `shiftL` shft
                 !next = acc .|. chunk
-            if b .&. 0x80 == 0
-              then pure (next, pos + 1)
-              else goVu (shft + 7) (pos + 1) next
+            if shft == 28 && b > 0x0F
+              then throwIO (DecodeError "Fory.Decode: varuint32 overflow")
+              else
+                if b .&. 0x80 == 0
+                  then pure (next, pos + 1)
+                  else goVu (shft + 7) (pos + 1) next
   (!v, !pos1) <- goVu 0 pos0 0
   writeIORef (decPos d) pos1
   pure v
@@ -578,13 +583,69 @@ decodeWith opts bs = runDecodeMWith opts go bs
   where
     go = do
       hdr <- readByteD
-      if hdr .&. 0x02 == 0
+      if hdr .&. 0x02 == 0 || hdr .&. 0xc0 == 0x40
         then
           failD
-            ( "Fory.Decode.decode: missing xlang flag in header byte "
+            ( "Fory.Decode.decode: invalid legacy xlang header byte "
                 ++ show hdr
             )
         else decodeValueSlot
+
+
+{- | Decode an in-band Fory 2.0 xlang scalar, null, or name-registered
+same-schema struct. Structs use class-version checking and scalar fields.
+-}
+decodeV2 :: ST.V2StructRegistry -> ByteString -> Either String VV.Value
+decodeV2 registry = runDecodeM $ do
+  header <- readByteD
+  if header == T.xlangV2Header
+    then readV2Nullable payload
+    else failD "Fory 2.0: expected an in-band xlang header"
+  where
+    payload = do
+      tag <- readByteD
+      if tag == T.xlangV2NamedStruct
+        then do
+          namespace <- decodeMetaStringWith MSE.namespaceSpecialChars
+          name <- decodeMetaStringWith MSE.typenameSpecialChars
+          case ST.lookupV2Struct namespace name registry of
+            Just schema -> decodeRegisteredStructWith readV2Field namespace name schema
+            Nothing -> failD "Fory 2.0: unregistered struct"
+        else
+          let scalar = T.TypeId tag
+          in if T.isV2ScalarType scalar
+               then readV2Scalar scalar
+               else failD "Fory 2.0: unsupported type ID"
+
+
+readV2Nullable :: DecodeM VV.Value -> DecodeM VV.Value
+readV2Nullable payload = do
+  flag <- readByteD
+  case flag of
+    0xfd -> pure VV.NoneVal
+    0xff -> payload
+    _ -> failD "Fory 2.0: expected a null or non-null value flag"
+
+
+readV2Field :: ST.FieldSpec -> DecodeM VV.Value
+readV2Field spec
+  | ST.fsNullable spec = readV2Nullable (readV2Scalar (ST.fsTypeId spec))
+  | otherwise = readV2Scalar (ST.fsTypeId spec)
+
+
+readV2Scalar :: T.TypeId -> DecodeM VV.Value
+readV2Scalar T.BOOL = do
+  value <- readByteD
+  case value of
+    0 -> pure (VV.BoolVal False)
+    1 -> pure (VV.BoolVal True)
+    _ -> failD "Fory 2.0: invalid boolean"
+readV2Scalar T.STRING = do
+  header <- readVaruint64D
+  if header < 1 `shiftL` 36
+    then VV.StringVal <$> readStringBody header
+    else failD "Fory 2.0: string header exceeds 36 bits"
+readV2Scalar tag = decodePayloadFor tag
 
 
 decodeValueSlot :: DecodeM VV.Value
@@ -681,27 +742,33 @@ decodePayloadFor tag = case tag of
 -- ---------------------------------------------------------------------------
 
 readForyString :: DecodeM Text
-readForyString = do
-  hdr <- readVaruint64D
+readForyString = readVaruint64D >>= readStringBody
+{-# INLINE readForyString #-}
+
+
+readStringBody :: Word64 -> DecodeM Text
+readStringBody hdr = do
   let !enc = hdr .&. 0x03
       !len = fromIntegral (hdr `shiftR` 2) :: Int
   raw <- readBytesD len
   case enc of
     0 -> pure (TE.decodeLatin1 raw)
-    1 -> case decodeUtf16LE raw of
-      Right t -> pure t
-      Left e -> failD ("Fory.Decode: invalid UTF-16: " ++ e)
+    1 -> decodeUtf16LE raw
     2 -> case TE.decodeUtf8' raw of
       Right t -> pure t
       Left e -> failD ("Fory.Decode: invalid UTF-8: " ++ show e)
     _ -> failD ("Fory.Decode: reserved string encoding " ++ show enc)
-{-# INLINE readForyString #-}
+{-# INLINE readStringBody #-}
 
 
-decodeUtf16LE :: ByteString -> Either String Text
+decodeUtf16LE :: ByteString -> DecodeM Text
 decodeUtf16LE bs
-  | BS.length bs `mod` 2 /= 0 = Left "odd-length UTF-16 byte string"
-  | otherwise = Right (TE.decodeUtf16LE bs)
+  | odd (BS.length bs) = failD "Fory.Decode: odd-length UTF-16 byte string"
+  | otherwise = DecodeM $ \_ -> do
+      result <- try @UnicodeException (evaluate (TE.decodeUtf16LE bs))
+      case result of
+        Left err -> throwIO (DecodeError ("Fory.Decode: invalid UTF-16: " ++ show err))
+        Right value -> pure value
 
 
 -- ---------------------------------------------------------------------------
@@ -1173,7 +1240,16 @@ decodeStructFields = do
 
 decodeRegisteredStruct
   :: Text -> Text -> ST.StructSchema -> DecodeM VV.Value
-decodeRegisteredStruct ns typeNm sch = do
+decodeRegisteredStruct = decodeRegisteredStructWith readLegacyField
+
+
+decodeRegisteredStructWith
+  :: (ST.FieldSpec -> DecodeM VV.Value)
+  -> Text
+  -> Text
+  -> ST.StructSchema
+  -> DecodeM VV.Value
+decodeRegisteredStructWith readField ns typeNm sch = do
   wireHash <- readInt32D
   let expected = ST.ssHash sch
   if wireHash /= expected
@@ -1209,25 +1285,14 @@ decodeRegisteredStruct ns typeNm sch = do
         go 0
         result <- V.unsafeFreeze mvec
         pure (VV.RegisteredStructVal ns typeNm result)
-  where
-    readField :: ST.FieldSpec -> DecodeM VV.Value
-    readField spec
-      | ST.isBasicTypeId (ST.fsTypeId spec) =
-          if ST.fsNullable spec
-            then do
-              flag <- readByteD
-              if flag == slotNull
-                then pure VV.NoneVal
-                else
-                  if flag == slotNotNullValue
-                    then decodePayloadFor (ST.fsTypeId spec)
-                    else
-                      failD
-                        ( "Fory.Decode: bad nullable basic field flag "
-                            ++ show flag
-                        )
-            else decodePayloadFor (ST.fsTypeId spec)
-      | otherwise = do
+{-# INLINE decodeRegisteredStructWith #-}
+
+
+readLegacyField :: ST.FieldSpec -> DecodeM VV.Value
+readLegacyField spec
+  | ST.isBasicTypeId (ST.fsTypeId spec) =
+      if ST.fsNullable spec
+        then do
           flag <- readByteD
           if flag == slotNull
             then pure VV.NoneVal
@@ -1236,9 +1301,22 @@ decodeRegisteredStruct ns typeNm sch = do
                 then decodePayloadFor (ST.fsTypeId spec)
                 else
                   failD
-                    ( "Fory.Decode: bad non-basic field flag "
+                    ( "Fory.Decode: bad nullable basic field flag "
                         ++ show flag
                     )
+        else decodePayloadFor (ST.fsTypeId spec)
+  | otherwise = do
+      flag <- readByteD
+      if flag == slotNull
+        then pure VV.NoneVal
+        else
+          if flag == slotNotNullValue
+            then decodePayloadFor (ST.fsTypeId spec)
+            else
+              failD
+                ( "Fory.Decode: bad non-basic field flag "
+                    ++ show flag
+                )
 
 
 -- ---------------------------------------------------------------------------
@@ -1258,8 +1336,12 @@ decodeMetaStringWith sc = do
         Just t -> pure t
     MS.MetaStringFresh len -> do
       t <- liftEitherD (MS.readFreshMetaStringPayload sc len)
-      registerStringPool t
-      pure t
+      -- Packed meta-string decoding may fail when forced.
+      decoded <- DecodeM $ \_ ->
+        catch @ErrorCall (evaluate t) $ \_ ->
+          throwIO (DecodeError "Fory.Decode: invalid meta-string")
+      registerStringPool decoded
+      pure decoded
 
 
 {- | Lift an old-style @ByteString -> Int -> Either String (a, Int)@

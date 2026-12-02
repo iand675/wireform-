@@ -27,6 +27,7 @@ module Fory.Encode (
   -- * Top-level encoders
   encode,
   encodeWith,
+  encodeV2,
 ) where
 
 import Data.Bits (shiftL, (.|.))
@@ -87,6 +88,79 @@ encodeWith !opts !v =
   unsafeDupablePerformIO $
     IO.runEncoder opts (\e -> emitTopLevel e v)
 {-# NOINLINE encodeWith #-}
+
+
+{- | Encode an in-band Fory 2.0 xlang scalar, null, or name-registered
+same-schema struct. Structs use class-version checking and scalar fields.
+-}
+encodeV2 :: ST.V2StructRegistry -> VV.Value -> Either String ByteString
+encodeV2 registry value = do
+  payload <- case value of
+    VV.NoneVal -> Right (`IO.emitByte` slotNull)
+    VV.RegisteredStructVal namespace name fields -> do
+      schema <- case ST.lookupV2Struct namespace name registry of
+        Just schema -> Right schema
+        Nothing -> Left "Fory 2.0: unregistered struct"
+      let specs = ST.fieldOrder schema
+      if V.length specs == V.length fields
+        then pure ()
+        else Left "Fory 2.0: wrong number of struct fields"
+      ordered <- V.mapM (matchV2Field fields) specs
+      Right $ \e -> do
+        IO.emitByte e slotNotNullValue
+        IO.emitByte e T.xlangV2NamedStruct
+        emitMetaStringPrecomputed e namespace (ST.ssNsEncoding schema) (ST.ssNsBody schema)
+        emitMetaStringPrecomputed e name (ST.ssTnEncoding schema) (ST.ssTnBody schema)
+        IO.emitInt32LE e (ST.ssHash schema)
+        V.zipWithM_ (emitV2Field e) specs ordered
+    _
+      | T.isV2ScalarType (VV.typeIdOf value) -> do
+          scalar <- checkV2Scalar value
+          Right $ \e -> do
+            IO.emitByte e slotNotNullValue
+            emitTag e (VV.typeIdOf scalar)
+            emitV2Scalar e scalar
+      | otherwise -> Left "Fory 2.0: unsupported value type"
+  pure $ unsafeDupablePerformIO $ IO.runEncoder Opt.defaultEncodeOptions $ \e -> do
+    IO.emitByte e T.xlangV2Header
+    payload e
+{-# NOINLINE encodeV2 #-}
+
+
+matchV2Field :: VV.StructFields -> ST.FieldSpec -> Either String VV.Value
+matchV2Field fields spec =
+  case VV.registeredStructFieldByName (ST.fsName spec) fields of
+    Just VV.NoneVal | ST.fsNullable spec -> Right VV.NoneVal
+    Just fieldValue | VV.typeIdOf fieldValue == ST.fsTypeId spec -> checkV2Scalar fieldValue
+    _ -> Left ("Fory 2.0: missing or mismatched field " ++ T.unpack (ST.fsName spec))
+
+
+emitV2Field :: IO.Encoder -> ST.FieldSpec -> VV.Value -> IO ()
+emitV2Field !e spec value
+  | ST.fsNullable spec =
+      case value of
+        VV.NoneVal -> IO.emitByte e slotNull
+        _ -> IO.emitByte e slotNotNullValue >> emitV2Scalar e value
+  | otherwise = emitV2Scalar e value
+
+
+checkV2Scalar :: VV.Value -> Either String VV.Value
+checkV2Scalar (VV.StringVal (TI.Text _ _ size))
+  | size >= 1 `shiftL` 34 =
+      Left "Fory 2.0: string is too long"
+checkV2Scalar value = Right value
+{-# INLINE checkV2Scalar #-}
+
+
+emitV2Scalar :: IO.Encoder -> VV.Value -> IO ()
+emitV2Scalar !e (VV.StringVal (TI.Text array start size)) =
+  IO.withReservedRaw e (6 + size) $ \ptr offset -> do
+    let encoding = if size == 0 then 0 else 2
+    body <- IO.pokeVaruint64Raw ptr offset ((fromIntegral size `shiftL` 2) .|. encoding)
+    TH.copyTextArrayToPtr array start (ptr `plusPtr` body) size
+    pure (body + size)
+emitV2Scalar !e value = emitUntaggedPayload e value
+{-# INLINE emitV2Scalar #-}
 
 
 -- ---------------------------------------------------------------------------

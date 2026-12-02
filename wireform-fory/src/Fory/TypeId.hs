@@ -14,6 +14,11 @@ module Fory.TypeId (
   typeIdToWord8,
   typeIdFromWord8,
 
+  -- * Fory 2.0 xlang
+  xlangV2Header,
+  xlangV2NamedStruct,
+  isV2ScalarType,
+
   -- * Convenient pattern synonyms
   pattern UNKNOWN,
   pattern BOOL,
@@ -208,3 +213,22 @@ pattern FLOAT16_ARRAY = TypeId 53
 pattern BFLOAT16_ARRAY = TypeId 54
 pattern FLOAT32_ARRAY = TypeId 55
 pattern FLOAT64_ARRAY = TypeId 56
+
+
+-- | In-band cross-language frame for protocol generation 2.
+xlangV2Header :: Word8
+xlangV2Header = 0x41
+
+
+-- | Name-registered same-schema struct in protocol generation 2.
+xlangV2NamedStruct :: Word8
+xlangV2NamedStruct = 30
+
+
+{- | The scalar types represented by 'Fory.Value.Value' for which protocol
+generation 2 retains the same type ID and payload layout.
+-}
+isV2ScalarType :: TypeId -> Bool
+isV2ScalarType (TypeId tid) =
+  (tid >= 1 && tid <= 14 && tid /= 8) || (tid >= 19 && tid <= 21)
+{-# INLINE isV2ScalarType #-}

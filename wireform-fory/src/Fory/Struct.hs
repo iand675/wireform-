@@ -32,6 +32,12 @@ module Fory.Struct (
   StructSchema (..),
   mkSchema,
 
+  -- * Fory 2.0 same-schema registry
+  V2StructRegistry,
+  emptyV2StructRegistry,
+  registerV2Struct,
+  lookupV2Struct,
+
   -- * Hash
   computeStructFingerprint,
   computeStructHash,
@@ -46,13 +52,18 @@ module Fory.Struct (
 
 import Data.Bits ((.&.))
 import Data.ByteString qualified as BS
+import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as BS8
+import Data.ByteString.Lazy qualified as BL
 import Data.Function (on)
+import Data.HashMap.Strict qualified as HM
 import Data.Int (Int32)
 import Data.List (sortBy)
 import Data.Ord (Down (..), comparing)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Fory.MetaString.Encoder (
@@ -186,6 +197,86 @@ mkSchema ns nm fs =
        nsEnc
        tnBody
        tnEnc
+
+
+{- | Name-registered, version-checked Fory 2.0 structs. Register the schema
+once so ordering and fingerprinting stay off the codec paths.
+-}
+newtype V2StructRegistry = V2StructRegistry (HM.HashMap (Text, Text) StructSchema)
+
+
+emptyV2StructRegistry :: V2StructRegistry
+emptyV2StructRegistry = V2StructRegistry HM.empty
+
+
+{- | Register a same-schema struct whose fields are scalars with optional
+nullability and no reference tracking. Field names are the canonical
+snake_case wire names. The incoming schema's cached legacy values are
+recomputed wherever the Fory 2.0 format differs.
+-}
+registerV2Struct :: StructSchema -> V2StructRegistry -> Either String V2StructRegistry
+registerV2Struct schema (V2StructRegistry registry)
+  | T.null (ssTypename schema) = Left "Fory 2.0: empty struct name"
+  | HM.member key registry = Left "Fory 2.0: struct name already registered"
+  | V.any (\field -> T.null (fsName field) || fsRef field || not (T.isV2ScalarType (fsTypeId field))) fields =
+      Left "Fory 2.0: struct fields must have names and use scalar types without reference tracking"
+  | Set.size (Set.fromList (map fsName (V.toList fields))) /= V.length fields =
+      Left "Fory 2.0: duplicate struct field name"
+  | otherwise = Right (V2StructRegistry (HM.insert key prepared registry))
+  where
+    key = (ssNamespace schema, ssTypename schema)
+    fields = ssFields schema
+    ordered = V.fromList (sortBy compareV2Fields (V.toList fields))
+    (nsEncoding, nsBytes) = encodeMetaString namespaceSpecialChars (ssNamespace schema)
+    (nameEncoding, nameBytes) = encodeMetaString typenameSpecialChars (ssTypename schema)
+    prepared =
+      schema
+        { ssNsEncoding = nsEncoding
+        , ssNsBody = nsBytes
+        , ssTnEncoding = nameEncoding
+        , ssTnBody = nameBytes
+        , ssHash = computeV2Hash fields
+        , ssFieldOrder = ordered
+        , ssFieldOrderNames = V.map fsName ordered
+        }
+
+
+lookupV2Struct :: Text -> Text -> V2StructRegistry -> Maybe StructSchema
+lookupV2Struct namespace name (V2StructRegistry registry) =
+  HM.lookup (namespace, name) registry
+
+
+compareV2Fields :: FieldSpec -> FieldSpec -> Ordering
+compareV2Fields left right =
+  comparing group left right
+    <> if group left == 2
+      then comparing fsName left right
+      else
+        comparing (isCompressedPrimitive . fsTypeId) left right
+          <> comparing (Down . primitiveTypeSize . fsTypeId) left right
+          <> comparing fsTypeId left right
+          <> comparing fsName left right
+  where
+    group :: FieldSpec -> Int
+    group field
+      | fsTypeId field == T.STRING = 2
+      | fsNullable field = 1
+      | otherwise = 0
+
+
+computeV2Hash :: Vector FieldSpec -> Int32
+computeV2Hash fields = fromIntegral (fst (murmur3X64_128 fingerprint 47))
+  where
+    fingerprint =
+      BL.toStrict . BB.toLazyByteString $
+        foldMap fieldFingerprint (sortBy (comparing fsName) (V.toList fields))
+    fieldFingerprint field =
+      BB.byteString (TE.encodeUtf8 (fsName field))
+        <> BB.char8 ','
+        <> BB.word8Dec (T.typeIdToWord8 (fsTypeId field))
+        <> BB.string8 ",0,"
+        <> BB.char8 (if fsNullable field then '1' else '0')
+        <> BB.char8 ';'
 
 
 -- ---------------------------------------------------------------------------
