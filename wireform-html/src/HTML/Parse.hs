@@ -876,9 +876,7 @@ parseHTMLNodes bs = unsafePerformIO $ do
   processToken tb TEOF
   nodes <- buildAllNodes tb
   free (tbScalars tb)
-  if any hasSelectElement nodes
-    then pure (map populateSelectedContent nodes)
-    else pure nodes
+  pure nodes
 
 
 treeBuildOnlyIO :: ByteString -> IO ()
@@ -1517,7 +1515,11 @@ tbNodeToHTMLNode node
             if nodeIsHTMLNs node
               then nodeName node
               else nameWithNs (nodeName node) (nodeNs node)
-      pure $! HTMLElement displayName attrs childArr
+          !finalChildren =
+            if nodeTagId node == TagSelect && nodeIsHTMLNs node
+              then populateSelectedContent attrs childArr
+              else childArr
+      pure $! HTMLElement displayName attrs finalChildren
 
 
 childToHTMLNode :: ChildNode -> IO HTMLNode
@@ -1527,71 +1529,74 @@ childToHTMLNode (CComment t) = pure (HTMLComment t)
 childToHTMLNode (CDoctype n p s) = pure (HTMLDoctype n p s)
 
 
-populateSelectedContent :: HTMLNode -> HTMLNode
-populateSelectedContent node@(HTMLElement tag attrs children)
-  | tag == "select" =
-      let children' = mapSmallArray' populateSelectedContent children
-          mSelectedContent = findSelectedContentInSelect children'
-          options = findOptionsList children'
-          selectedOpt = case filter hasSelectedAttr options of
-            (opt : _) -> opt
+-- Finalize the immutable select subtree once its source options are available.
+-- The copies can share immutable children and attributes with their sources.
+populateSelectedContent :: SmallArray HTMLAttribute -> SmallArray HTMLNode -> SmallArray HTMLNode
+populateSelectedContent attrs children
+  | any hasSelectedContent children = mapSmallArray' (fillSelectedContent content) children
+  | otherwise = children
+  where
+    options = concatMap findOptions children
+    content
+      | hasAttribute "multiple" attrs =
+          smallArrayFromList (map cloneOption options)
+      | otherwise =
+          case filter isSelected options of
+            HTMLElement _ _ optionChildren : _ -> cloneOptionChildren optionChildren
             [] -> case options of
-              (opt : _) -> opt
-              [] -> HTMLText ""
-      in case mSelectedContent of
-           Just _ ->
-             let newChildren = mapSmallArray' (fillSelectedContent (getOptionChildren selectedOpt)) children'
-             in HTMLElement tag attrs newChildren
-           Nothing -> HTMLElement tag attrs children'
-  | sizeofSmallArray children == 0 = node
-  | otherwise =
-      let !children' = mapSmallArray' populateSelectedContent children
-      in HTMLElement tag attrs children'
-populateSelectedContent other = other
+              HTMLElement _ _ optionChildren : _ -> cloneOptionChildren optionChildren
+              _ -> mempty
+
+    isSelected (HTMLElement _ optionAttrs _) = hasAttribute "selected" optionAttrs
+    isSelected _ = False
+
+    cloneOption (HTMLElement tag optionAttrs optionChildren) =
+      HTMLElement tag optionAttrs (cloneOptionChildren optionChildren)
+    cloneOption node = node
 
 
-hasSelectElement :: HTMLNode -> Bool
-hasSelectElement (HTMLElement "select" _ _) = True
-hasSelectElement (HTMLElement _ _ cs) = any hasSelectElement cs
-hasSelectElement _ = False
+hasAttribute :: Text -> SmallArray HTMLAttribute -> Bool
+hasAttribute name = any (\(HTMLAttribute attrName _) -> attrName == name)
 
 
-findSelectedContentInSelect :: SmallArray HTMLNode -> Maybe HTMLNode
-findSelectedContentInSelect children =
-  let found = concatMap findSC (toList children)
-  in case found of [] -> Nothing; (x : _) -> Just x
-  where
-    findSC (HTMLElement t _ cs)
-      | t == "selectedcontent" = [HTMLElement t mempty cs]
-      | otherwise = concatMap findSC (toList cs)
-    findSC _ = []
+hasSelectedContent :: HTMLNode -> Bool
+hasSelectedContent (HTMLElement tag _ children)
+  | tag == "selectedcontent" = True
+  | stopsSelectedContentSearch tag = False
+  | otherwise = any hasSelectedContent children
+hasSelectedContent _ = False
 
 
-findOptionsList :: SmallArray HTMLNode -> [HTMLNode]
-findOptionsList children = concatMap findOpt (toList children)
-  where
-    findOpt node@(HTMLElement t _ cs)
-      | t == "option" = [node]
-      | otherwise = concatMap findOpt (toList cs)
-    findOpt _ = []
+stopsSelectedContentSearch :: Text -> Bool
+stopsSelectedContentSearch tag =
+  tag == "select" || tag == "option" || tag == "template"
 
 
-hasSelectedAttr :: HTMLNode -> Bool
-hasSelectedAttr (HTMLElement _ attrs _) =
-  any (\(HTMLAttribute n _) -> n == "selected") attrs
-hasSelectedAttr _ = False
-
-
-getOptionChildren :: HTMLNode -> SmallArray HTMLNode
-getOptionChildren (HTMLElement _ _ cs) = cs
-getOptionChildren _ = mempty
+findOptions :: HTMLNode -> [HTMLNode]
+findOptions node@(HTMLElement tag _ children)
+  | tag == "option" = [node]
+  | tag == "selectedcontent" || tag == "datalist" || tag == "hr" = []
+  | stopsSelectedContentSearch tag = []
+  | otherwise = concatMap findOptions children
+findOptions _ = []
 
 
 fillSelectedContent :: SmallArray HTMLNode -> HTMLNode -> HTMLNode
-fillSelectedContent optChildren (HTMLElement tag attrs children)
-  | tag == "selectedcontent" = HTMLElement tag attrs optChildren
-  | otherwise = HTMLElement tag attrs (mapSmallArray' (fillSelectedContent optChildren) children)
-fillSelectedContent _ other = other
+fillSelectedContent content node@(HTMLElement tag attrs children)
+  | tag == "selectedcontent" = HTMLElement tag attrs content
+  | stopsSelectedContentSearch tag || sizeofSmallArray children == 0 = node
+  | otherwise = HTMLElement tag attrs (mapSmallArray' (fillSelectedContent content) children)
+fillSelectedContent _ node = node
+
+
+cloneOptionChildren :: SmallArray HTMLNode -> SmallArray HTMLNode
+cloneOptionChildren = smallArrayFromList . foldr cloneChild []
+  where
+    cloneChild node@(HTMLElement tag attrs children) rest
+      | tag `elem` ["script", "svg script", "frame", "iframe", "embed", "object"] = rest
+      | tag == "template" || sizeofSmallArray children == 0 = node : rest
+      | otherwise = HTMLElement tag attrs (cloneOptionChildren children) : rest
+    cloneChild node rest = node : rest
 
 
 extractDoctype :: [HTMLNode] -> Maybe Doctype
