@@ -435,15 +435,16 @@ message DataFile {
 
 // Deletion File
 //
-// The path of the deletion file is constructed as:
+// The path of the deletion file is {root}/{path} when path is set, or:
 //   {root}/_deletions/{fragment_id}-{read_version}-{id}.{extension}
 // where {extension} depends on DeletionFileType.
+// When inline is set, the deletion vector is stored in the manifest.
 message DeletionFile {
   // Type of deletion file, intended as a way to increase efficiency of the storage of deleted row
   // offsets. If there are sparsely deleted rows, then ARROW_ARRAY is the most efficient. If there
   // are densely deleted rows, then BITMAP is the most efficient.
   enum DeletionFileType {
-    // A single Int32Array of deleted row offsets, stored as an Arrow IPC file with one batch and
+    // A single UInt32Array of deleted row offsets, stored as an Arrow IPC file with one batch and
     // one column. Has a .arrow extension.
     ARROW_ARRAY = 0;
     // A Roaring Bitmap of deleted row offsets. Has a .bin extension.
@@ -459,10 +460,16 @@ message DeletionFile {
   uint64 id = 3;
   // The number of rows that are marked as deleted.
   uint64 num_deleted_rows = 4;
+  // Lance v15.0.0 fragment_metadata.proto. Relative to the root selected by base_id,
+  // under _deletions/, with an extension matching file_type. Mutually exclusive with
+  // inline. Requires FLAG_DELETION_FILE_PATHS (1 << 21).
+  optional string path = 5;
   // The base path index of the deletion file. Used when the file is imported or referred from another
   // dataset. Lance uses it as key of the base_paths field in Manifest to determine the actual base
   // path of the deletion file.
   optional uint32 base_id = 7;
+  // Serialized Roaring bitmap regardless of file_type. Requires FLAG_INLINE_DELETIONS (1 << 19).
+  optional bytes inline = 8;
 } // DeletionFile
 
 message ExternalFile {

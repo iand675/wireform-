@@ -9,11 +9,15 @@ the reader end-to-end.
 -}
 module Main (main) where
 
+import Data.Bits (bit, (.|.))
 import Data.ByteString qualified as BS
 import Data.Vector qualified as V
 import Data.Word (Word16, Word32, Word64)
 import Lance.Format qualified as L
 import Lance.IO qualified as LIO
+import Lance.Manifest qualified as LM
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Syd
 
 
@@ -27,6 +31,7 @@ main =
         , it "column metadata extraction" columnMetaTest
         , it "missing trailing magic is rejected" missingTrailingMagicTest
         , it "file shorter than footer is rejected" tooShortTest
+        , it "reads Lance v15 inline, explicit-path, and legacy deletion metadata" deletionMetadataTest
         , it "manifest filename round-trip" manifestNameRoundTrip
         ]
 
@@ -136,6 +141,47 @@ manifestNameRoundTrip = do
   -- Reject malformed names.
   LIO.decodeManifestFileName "not-a-version.manifest" `shouldBe` Nothing
   LIO.decodeManifestFileName "1.json" `shouldBe` Nothing
+
+
+deletionMetadataTest :: IO ()
+deletionMetadataTest = withSystemTempDirectory "wireform-lance-deletions" $ \root -> do
+  let path = root </> "2.manifest"
+      footer = packU64 0 <> packU16 0 <> packU16 1 <> L.lanceMagic
+  BS.writeFile path (packU32 (fromIntegral (BS.length deletionManifest)) <> deletionManifest <> footer)
+  result <- LM.readDatasetManifest path
+  case result of
+    Left err -> expectationFailure err
+    Right (_, manifest) -> do
+      let featureFlags = bit 19 .|. bit 21 -- Inline deletions and explicit paths
+      LM.manifestReaderFeatureFlags manifest `shouldBe` featureFlags
+      LM.manifestWriterFeatureFlags manifest `shouldBe` featureFlags
+      case traverse LM.dataFragmentDeletionFile (V.toList (LM.manifestFragments manifest)) of
+        Just [inline, sidecar, legacy] -> do
+          LM.deletionFileInline inline `shouldBe` Just "\x3a\x30\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x07\x00"
+          LM.deletionFilePath inline `shouldBe` Nothing
+          LM.deletionFilePath sidecar `shouldBe` Just "_deletions/v15.bin"
+          LM.deletionFileInline sidecar `shouldBe` Nothing
+          LM.deletionFileId legacy `shouldBe` 17
+          LM.deletionFilePath legacy `shouldBe` Nothing
+          LM.deletionFileInline legacy `shouldBe` Nothing
+        _ -> expectationFailure "expected deletion metadata for all three fragments"
+
+
+-- Encoded with protoc 34.1 against lance-format/lance v15.0.0 table.proto.
+-- Three fragments delete one row each via an inline Roaring bitmap,
+-- a named sidecar, and the legacy derived filename, respectively.
+deletionManifest :: BS.ByteString
+deletionManifest =
+  BS.concat
+    [ "\x12\x20\x08\x01\x1a\x1a\x08\x01\x10\x01\x20\x01"
+    , "\x42\x12\x3a\x30\x00\x00\x01\x00\x00\x00\x00\x00"
+    , "\x00\x00\x10\x00\x00\x00\x07\x00\x20\x08\x12\x20"
+    , "\x08\x02\x1a\x1a\x08\x01\x10\x01\x20\x01\x2a\x12"
+    , "_deletions/v15.bin"
+    , "\x20\x08\x12\x0e\x08\x03\x1a\x08\x08\x01\x10\x01"
+    , "\x18\x11\x20\x01\x20\x08\x18\x02\x48\x80\x80\xa0"
+    , "\x01\x50\x80\x80\xa0\x01"
+    ]
 
 
 -- ============================================================

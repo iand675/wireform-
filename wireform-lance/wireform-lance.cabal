@@ -88,6 +88,8 @@ test-suite lance-test
   build-depends:
     base >= 4.20 && < 5,
     bytestring,
+    filepath,
+    temporary,
     vector,
     wireform-lance,
     sydtest
