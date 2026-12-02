@@ -649,14 +649,10 @@ parseAttrs !bs !ptr !off !len = do
         else do
           let !b = BSU.unsafeIndex bs j
           if b == 0x3E -- '>'
-            then do
-              v <- V.unsafeFreeze (MV.unsafeSlice 0 n mv)
-              pure (Right (v, j + 1, False))
+            then finish mv n (j + 1) False
             else
               if b == 0x2F && j + 1 < len && BSU.unsafeIndex bs (j + 1) == 0x3E -- '/>'
-                then do
-                  v <- V.unsafeFreeze (MV.unsafeSlice 0 n mv)
-                  pure (Right (v, j + 2, True))
+                then finish mv n (j + 2) True
                 else do
                   let !nameEnd = skipNameChars bs j len
                       !nameSpan = Span j (nameEnd - j)
@@ -685,6 +681,39 @@ parseAttrs !bs !ptr !off !len = do
                                       else pure mv
                                   MV.unsafeWrite mv' n attr
                                   go mv' (valEnd + 1) (n + 1)
+
+    finish mv count end selfClose = do
+      attrs <- V.unsafeFreeze (MV.unsafeSlice 0 count mv)
+      pure $
+        if count > 1 && hasDuplicateRawAttributes bs attrs
+          then Left "Duplicate attribute name"
+          else Right (attrs, end, selfClose)
+
+
+-- Check source names directly so the span-only reader needn't decode Text.
+hasDuplicateRawAttributes :: ByteString -> Vector FastAttr -> Bool
+hasDuplicateRawAttributes bs attrs
+  | count <= 8 = checkSmall 1
+  | otherwise = checkLarge 0 Set.empty
+  where
+    !count = V.length attrs
+
+    nameAt i = attrNameBS (V.unsafeIndex attrs i) bs
+
+    checkSmall !i
+      | i >= count = False
+      | otherwise = matchesPrevious (nameAt i) (i - 1) || checkSmall (i + 1)
+
+    matchesPrevious name !i
+      | i < 0 = False
+      | otherwise = name == nameAt i || matchesPrevious name (i - 1)
+
+    checkLarge !i !seen
+      | i == count = False
+      | otherwise =
+          let name = nameAt i
+          in Set.member name seen || checkLarge (i + 1) (Set.insert name seen)
+{-# NOINLINE hasDuplicateRawAttributes #-}
 
 
 ------------------------------------------------------------------------

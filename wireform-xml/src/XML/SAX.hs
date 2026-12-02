@@ -21,6 +21,7 @@ import Data.Char (chr, digitToInt, isDigit, isHexDigit, ord)
 import Data.IORef
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -204,17 +205,23 @@ parseSAXImpl bs ptr len emit = do
   case result of
     Left err -> pure (Left err)
     Right (st', _mDecl) -> do
-      contentResult <- parseContent st' emit []
+      contentResult <- parseContent st' emit OutsideElement
       case contentResult of
         Left err -> pure (Left err)
-        Right (_st, []) -> do
+        Right (_st, OutsideElement) -> do
           emit EndDocument
           pure (Right ())
         Right (_st, stack) ->
-          pure (Left $ "Unclosed elements: " ++ show (map (T.unpack . nameLocal) stack))
+          pure (Left $ "Unclosed elements: " ++ show (openNames stack))
+  where
+    openNames OutsideElement = []
+    openNames (OpenElement name _ rest) = T.unpack (nameLocal name) : openNames rest
 
 
-type TagStack = [Name]
+-- The frame retains the bindings to restore when its end tag closes.
+data TagStack
+  = OutsideElement
+  | OpenElement !Name ![(Text, Text)] !TagStack
 
 
 parseProlog :: PState -> (SAXEvent -> IO ()) -> IO (Either String (PState, Maybe XMLDecl))
@@ -574,18 +581,20 @@ parseStartTag !st emit !stack = do
   case attrResult of
     Left err -> pure (Left err)
     Right (attrs, endOff, selfClose) -> do
-      -- Fix 6: V.foldl' directly on Vector, no V.toList
-      let !nsStack' = V.foldl' addNs (psNsStack st) attrs
-          !st' = st {psOffset = endOff, psNsStack = nsStack'}
-          !resolvedName = resolveNameNs rawName nsStack'
-          !resolvedAttrs = V.map (resolveAttrNs nsStack') attrs
-      emit (StartElement resolvedName resolvedAttrs)
-      if selfClose
-        then do
-          emit (EndElement resolvedName)
-          parseContent st' emit stack
-        else
-          parseContent st' emit (resolvedName : stack)
+      let !parentScope = psNsStack st
+          !scope = V.foldl' addNs parentScope attrs
+          !name = resolveNameNs rawName scope
+          !resolvedAttrs = V.map (resolveAttrNs scope) attrs
+      if hasDuplicateAttributes resolvedAttrs
+        then pure (Left "Duplicate attribute name")
+        else do
+          emit (StartElement name resolvedAttrs)
+          if selfClose
+            then do
+              emit (EndElement name)
+              parseContent (st {psOffset = endOff}) emit stack
+            else
+              parseContent (st {psOffset = endOff, psNsStack = scope}) emit (OpenElement name parentScope stack)
 
 
 parseEndTag :: PState -> (SAXEvent -> IO ()) -> TagStack -> IO (Either String (PState, TagStack))
@@ -601,15 +610,15 @@ parseEndTag !st emit !stack = do
   if gtPos < 0
     then pure (Left "Unterminated end tag")
     else do
-      let !name = resolveNameNs rawName (psNsStack st)
+      let !name = parseAttrName rawName
       case stack of
-        [] -> pure (Left $ "Unexpected end tag: </" ++ T.unpack rawName ++ ">")
-        (top : rest) ->
+        OutsideElement -> pure (Left $ "Unexpected end tag: </" ++ T.unpack rawName ++ ">")
+        OpenElement top parentScope rest ->
           if nameLocal top == nameLocal name
             && namePrefix top == namePrefix name
             then do
-              emit (EndElement name)
-              parseContent (st {psOffset = gtPos + 1}) emit rest
+              emit (EndElement top)
+              parseContent (st {psOffset = gtPos + 1, psNsStack = parentScope}) emit rest
             else
               pure
                 ( Left $
@@ -711,19 +720,63 @@ resolveNameNs :: Text -> [(Text, Text)] -> Name
 resolveNameNs raw nsStack =
   case T.breakOn ":" raw of
     (local, rest)
-      | T.null rest -> Name local Nothing (lookup "" nsStack)
+      | T.null rest -> Name local Nothing (lookupNamespace "" nsStack)
       | otherwise ->
           let !pfx = local
               !localPart = T.drop 1 rest
-          in Name localPart (Just pfx) (lookup pfx nsStack)
+          in Name localPart (Just pfx) (lookupNamespace pfx nsStack)
 
 
 resolveAttrNs :: [(Text, Text)] -> Attribute -> Attribute
-resolveAttrNs nsStack (Attribute name val) =
-  let !resolved = case namePrefix name of
-        Nothing -> name
-        Just pfx -> name {nameNamespace = lookup pfx nsStack}
-  in Attribute resolved val
+resolveAttrNs nsStack attr@(Attribute name val) = case namePrefix name of
+  Nothing -> attr
+  Just pfx -> Attribute (name {nameNamespace = lookupNamespace pfx nsStack}) val
+
+
+lookupNamespace :: Text -> [(Text, Text)] -> Maybe Text
+lookupNamespace prefix scope
+  | prefix == "xml" = Just "http://www.w3.org/XML/1998/namespace"
+  | otherwise = case lookup prefix scope of
+      Just uri | not (T.null uri) -> Just uri
+      _ -> Nothing
+
+
+hasDuplicateAttributes :: Vector Attribute -> Bool
+hasDuplicateAttributes attrs
+  | count <= 8 = checkSmall 1
+  | otherwise = checkLarge 0 Set.empty
+  where
+    !count = V.length attrs
+
+    nameAt i = case V.unsafeIndex attrs i of
+      Attribute name _ -> name
+
+    checkSmall !i
+      | i >= count = False
+      | otherwise = matchesPrevious (nameAt i) (i - 1) || checkSmall (i + 1)
+
+    matchesPrevious name !i
+      | i < 0 = False
+      | otherwise =
+          let previous = nameAt i
+          in ( nameLocal name == nameLocal previous
+                 && nameNamespace name == nameNamespace previous
+                 && (hasNamespace name || namePrefix name == namePrefix previous)
+             )
+               || matchesPrevious name (i - 1)
+
+    checkLarge !i !seen
+      | i == count = False
+      | otherwise =
+          let name = nameAt i
+              key = if hasNamespace name then name {namePrefix = Nothing} else name
+          in Set.member key seen || checkLarge (i + 1) (Set.insert key seen)
+
+    -- Preserve lexical identity for attributes with no resolved namespace,
+    -- including namespace declarations, which remain visible in SAX events.
+    hasNamespace name = case nameNamespace name of
+      Nothing -> False
+      Just _ -> True
 
 
 addNs :: [(Text, Text)] -> Attribute -> [(Text, Text)]

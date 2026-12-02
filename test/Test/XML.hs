@@ -11,7 +11,9 @@ import Control.Concurrent.STM (atomically)
 import Control.Concurrent.STM.TBQueue (readTBQueue)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
+import Data.Either (fromLeft)
 import Data.IORef
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -221,7 +223,96 @@ namespaceTests =
               namePrefix name `shouldBe` Just "ns"
               nameNamespace name `shouldBe` Just "http://example.com"
             _ -> expectationFailure "Expected Element"
+      , it "restores a shadowed prefix after empty and paired children" $
+          mapM_
+            (checkScopedNames expectedPrefixed)
+            [ "<p:r xmlns:p='urn:outer'><p:a xmlns:p='urn:inner'/><p:b/></p:r>"
+            , "<p:r xmlns:p='urn:outer'><p:a xmlns:p='urn:inner'></p:a><p:b/></p:r>"
+            ]
+      , it "restores the default namespace and end names after an undeclaration" $
+          checkScopedNames
+            [ Name "r" Nothing (Just "urn:outer")
+            , simpleName "a"
+            , Name "b" Nothing (Just "urn:outer")
+            ]
+            "<r xmlns='urn:outer'><a xmlns=''/><b/></r>"
+      , it "resolves xml:lang and leaves unprefixed attributes unqualified" $ do
+          let attributes ev = case ev of
+                StartElement _ as -> Just as
+                _ -> Nothing
+          fmap (V.mapMaybe attributes) (parseSAX "<r xml:lang='en' lang='en'/>")
+            `shouldBe` Right
+              ( V.singleton
+                  ( V.fromList
+                      [ Attribute (Name "lang" (Just "xml") (Just "http://www.w3.org/XML/1998/namespace")) "en"
+                      , Attribute (simpleName "lang") "en"
+                      ]
+                  )
+              )
+      , it "rejects duplicate lexical attributes before delivering an element" $
+          mapM_
+            ( \input -> do
+                checkDuplicateAttributes input
+                fromLeft "accepted" (FD.parseFast input) `shouldBe` "Duplicate attribute name"
+            )
+            [ "<r a='1' a='2'/>"
+            , "<r a='1' a='2'></r>"
+            , "<r xmlns:p='urn:a' xmlns:p='urn:b'/>"
+            , "<r a='1' b='2' c='3' d='4' e='5' f='6' g='7' h='8' a='9'/>"
+            ]
+      , it "rejects duplicate expanded names across namespace aliases" $
+          mapM_
+            checkDuplicateAttributes
+            [ "<r a:x='1' b:x='2' xmlns:a='urn:n' xmlns:b='urn:n'/>"
+            , "<r xmlns:a='urn:n'><c a:x='1' b:x='2' xmlns:b='urn:n'/></r>"
+            , "<r a:x='1' b:x='2' xmlns:a='urn:n' xmlns:b='urn:n' a='1' b='2' c='3' d='4' e='5'/>"
+            ]
+      , it "accepts the same attribute local name in distinct namespaces" $ do
+          let input = "<r xmlns='urn:a' xmlns:a='urn:a' xmlns:b='urn:b' x='0' a:x='1' b:x='2'/>"
+          either (const False) (const True) (decode input) `shouldBe` True
+          either (const False) (const True) (FD.parseFast input) `shouldBe` True
       ]
+  where
+    expectedPrefixed =
+      [ Name "r" (Just "p") (Just "urn:outer")
+      , Name "a" (Just "p") (Just "urn:inner")
+      , Name "b" (Just "p") (Just "urn:outer")
+      ]
+
+
+checkScopedNames :: [Name] -> BS.ByteString -> IO ()
+checkScopedNames names input = do
+  let startName (StartElement name _) = Just name
+      startName _ = Nothing
+      endName (EndElement name) = Just name
+      endName _ = Nothing
+      checkEvents events = do
+        V.toList (V.mapMaybe startName events) `shouldBe` names
+        V.toList (V.mapMaybe endName events) `shouldBe` drop 1 names <> take 1 names
+  case parseSAX input of
+    Left err -> expectationFailure err
+    Right events -> do
+      checkEvents events
+      parser <- newParser
+      chunks <- traverse (feedChunk parser . BS.singleton) (BS.unpack input)
+      final <- feedEnd parser
+      fmap (mconcat chunks <>) final `shouldBe` Right events
+
+
+checkDuplicateAttributes :: BS.ByteString -> IO ()
+checkDuplicateAttributes input = do
+  parseSAX input `shouldBe` Left "Duplicate attribute name"
+  decode input `shouldBe` Left "Duplicate attribute name"
+  parser <- newParser
+  _ <- feedChunk parser input
+  feedEnd parser `shouldReturn` Left "Duplicate attribute name"
+  emitted <- newIORef []
+  parseSAXStream input (\ev -> modifyIORef' emitted (ev :)) `shouldReturn` Left "Duplicate attribute name"
+  events <- readIORef emitted
+  any hasAttributes events `shouldBe` False
+  where
+    hasAttributes (StartElement _ attrs) = V.length attrs > 1
+    hasAttributes _ = False
 
 
 -- Entity reference tests
@@ -976,7 +1067,7 @@ saxEdgeCaseTests =
             Element rn _ cs -> do
               nameNamespace rn `shouldBe` Just "http://a"
               case V.head cs of
-                Element cn _ _ -> nameNamespace cn `shouldBe` Just ""
+                Element cn _ _ -> nameNamespace cn `shouldBe` Nothing
                 _ -> expectationFailure "Expected child Element"
             _ -> expectationFailure "Expected Element"
       , it "PI before root element" $ do
@@ -1555,9 +1646,8 @@ genName = do
   pure (simpleName local)
 
 
-genAttribute :: Gen Attribute
-genAttribute = do
-  name <- genName
+genAttribute :: Name -> Gen Attribute
+genAttribute name = do
   val <-
     Gen.text
       (Range.linear 0 50)
@@ -1585,8 +1675,8 @@ genNode maxDepth
 genElement :: Int -> Gen Node
 genElement maxDepth = do
   name <- genName
-  nAttrs <- Gen.int (Range.linear 0 4)
-  attrs <- V.fromList <$> Gen.list (Range.singleton nAttrs) genAttribute
+  attrNames <- Gen.set (Range.linear 0 4) genName
+  attrs <- V.fromList <$> traverse genAttribute (Set.toList attrNames)
   nChildren <- Gen.int (Range.linear 0 5)
   rawChildren <- Gen.list (Range.singleton nChildren) (genNode (maxDepth - 1))
   let children_ = V.fromList (dedupeTexts rawChildren)
