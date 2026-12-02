@@ -87,8 +87,8 @@ test-suite wireform-cel-test
     sydtest-hedgehog,
     hedgehog
 
--- Opt-in runner for the upstream cel-spec conformance suite. Set
--- CEL_SPEC_DIR to a cel-spec checkout (or its tests/simple/testdata dir).
+-- Opt-in runner for cel-expr/cel-conformance. Set CEL_SPEC_DIR to a
+-- cel-conformance checkout (or its tests/simple/testdata dir).
 test-suite wireform-cel-conformance
   import: defaults
   type: exitcode-stdio-1.0

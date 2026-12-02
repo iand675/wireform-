@@ -1,13 +1,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- | Runner for the upstream CEL conformance suite
-(<https://github.com/google/cel-spec> @tests/simple/testdata/*.textproto@).
+(<https://github.com/cel-expr/cel-conformance> @tests/simple/testdata/*.textproto@).
 
 This is opt-in, matching the @TOML_TEST_SUITE@ / @YAML_TEST_SUITE@ pattern
 used elsewhere in the monorepo: set @CEL_SPEC_DIR@ to a checkout of
-@cel-spec@ (or directly to its @tests/simple/testdata@ directory) and run
+@cel-conformance@ (or directly to its @tests/simple/testdata@ directory) and run
 the @wireform-cel-conformance@ test suite. Without the variable the runner
-prints a notice and succeeds.
+prints a notice and succeeds. An explicitly configured corpus must contain
+at least one applicable case.
 
 The runner parses the textproto @SimpleTestFile@ messages with a small
 self-contained parser, decodes the expected @cel.expr.Value@ results and
@@ -41,7 +42,7 @@ import Proto.Encode (encodeMessage)
 import Proto.Google.Protobuf.Any qualified as Any
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.Environment (lookupEnv)
-import System.Exit (exitFailure, exitSuccess)
+import System.Exit (die, exitFailure, exitSuccess)
 import System.FilePath (dropTrailingPathSeparator, takeDirectory, (</>))
 import Text.Read (readMaybe)
 
@@ -531,11 +532,12 @@ main :: IO ()
 main = do
   verifyUnsupportedErrorIsSkipped
   verifyImplicitMatcher
+  verifyFixtureCoverage
   mDir <- lookupEnv "CEL_SPEC_DIR"
   case mDir of
     Nothing -> do
       putStrLn "CEL_SPEC_DIR not set; skipping upstream conformance suite."
-      putStrLn "  Set CEL_SPEC_DIR to a cel-spec checkout to run it."
+      putStrLn "  Set CEL_SPEC_DIR to a cel-conformance checkout to run it."
       exitSuccess
     Just dir -> do
       testdata <- resolveTestdata dir
@@ -548,7 +550,7 @@ main = do
           verifyRequiredWireValues value
           pure value
         Nothing -> do
-          putStrLn "Protobuf fixture schemas unavailable. Set CEL_SPEC_DIR to a full cel-spec checkout."
+          putStrLn "Protobuf fixture schemas unavailable. Set CEL_SPEC_DIR to a full cel-conformance checkout."
           pure emptyRegistry
       let baseEnv = fixtureEnv registry
       entries <- listDirectory testdata
@@ -580,7 +582,9 @@ main = do
         pure (p, skips, fs)
       let totP = sum [a | (a, _, _) <- perFile]
           allSkips = concat [b | (_, b, _) <- perFile]
+          totS = length allSkips
           totF = sum [length c | (_, _, c) <- perFile]
+      either die pure (requireFixtureCoverage testdata (totP + totS + totF))
       putStrLn "----------------------------------------------------------------"
       putStrLn "Skip reasons (feature not implemented by this library):"
       mapM_
@@ -588,8 +592,28 @@ main = do
         (tally (map skipCategory allSkips))
       putStrLn "----------------------------------------------------------------"
       putStrLn $
-        "TOTAL  pass=" <> show totP <> "  skip=" <> show (length allSkips) <> "  fail=" <> show totF
+        "TOTAL  pass=" <> show totP <> "  skip=" <> show totS <> "  fail=" <> show totF
       if totF == 0 then exitSuccess else exitFailure
+
+
+requireFixtureCoverage :: FilePath -> Int -> Either String ()
+requireFixtureCoverage testdata count
+  | count == 0 =
+      Left $
+        "No applicable CEL conformance cases in "
+          <> testdata
+          <> ". Set CEL_SPEC_DIR to a cel-conformance checkout or its tests/simple/testdata directory."
+  | otherwise = Right ()
+
+
+verifyFixtureCoverage :: IO ()
+verifyFixtureCoverage = do
+  empty <- either fail pure (parseFile "name: 'empty'")
+  one <- either fail pure (parseFile "section { test { expr: 'true' } }")
+  let check = requireFixtureCoverage "testdata" . length . collectTests
+  case (check empty, check one) of
+    (Left _, Right ()) -> pure ()
+    _ -> fail "an explicitly configured corpus must contain an applicable case"
 
 
 -- An unsupported message constructor cannot verify the expected range error.

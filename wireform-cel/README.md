@@ -127,14 +127,18 @@ ordering, and `size`).
 ### Upstream conformance suite
 
 A second, opt-in test suite (`wireform-cel-conformance`) runs the official
-[`cel-spec`](https://github.com/google/cel-spec) `tests/simple/testdata/*.textproto`
+[`cel-conformance`](https://github.com/cel-expr/cel-conformance) `tests/simple/testdata/*.textproto`
 suite (matching the monorepo's `TOML_TEST_SUITE` / `YAML_TEST_SUITE` pattern).
-Point `CEL_SPEC_DIR` at a checkout and run it:
+Point `CEL_SPEC_DIR` at the pinned checkout:
 
 ```
-git clone https://github.com/google/cel-spec
-CEL_SPEC_DIR=$PWD/cel-spec cabal test wireform-cel:wireform-cel-conformance
+git clone https://github.com/cel-expr/cel-conformance
+git -C cel-conformance checkout --detach ee820c209b8ff39b15f279b1eb213d61a2e20e8e
+CEL_SPEC_DIR="$PWD/cel-conformance" cabal test wireform-cel:wireform-cel-conformance
 ```
+
+The runner skips the upstream suite when `CEL_SPEC_DIR` is unset. It fails if
+the configured corpus contains zero applicable cases.
 
 The runner parses the textproto fixtures and compares each evaluation to its
 expected value or error. An omitted result matcher expects boolean `true`.
@@ -143,10 +147,11 @@ protobuf message fixtures, including declared proto2 extensions.
 The runner lists excluded files for unsupported features such as the
 `string_ext`, `math_ext`, `lists_ext`, and `sets_ext` libraries.
 
-Result with cel-spec v0.26.0, including all 39 enum and 94 timestamp and duration cases:
+Result with the pinned corpus, including all 39 enum and 94 timestamp and
+duration cases:
 
 ```
-TOTAL  pass=1890  skip=0  fail=0
+TOTAL  pass=1934  skip=0  fail=0
 ```
 
 These totals include binary `google.protobuf.Any` decoding and equality.

@@ -107,28 +107,21 @@ tests taken from the worked examples in the language definition) with
 `size`).
 
 An opt-in suite (`wireform-cel-conformance`) runs the official
-[`cel-spec`](https://github.com/google/cel-spec)
+[`cel-conformance`](https://github.com/cel-expr/cel-conformance)
 `tests/simple/testdata/*.textproto` suite, following the monorepo's
-`TOML_TEST_SUITE` / `YAML_TEST_SUITE` pattern. Point `CEL_SPEC_DIR` at a
-checkout and run it:
+`TOML_TEST_SUITE` / `YAML_TEST_SUITE` pattern. Point `CEL_SPEC_DIR` at the
+pinned checkout:
 
 ```bash
-git clone https://github.com/google/cel-spec
-CEL_SPEC_DIR=$PWD/cel-spec cabal test wireform-cel:wireform-cel-conformance
+git clone https://github.com/cel-expr/cel-conformance
+git -C cel-conformance checkout --detach ee820c209b8ff39b15f279b1eb213d61a2e20e8e
+CEL_SPEC_DIR="$PWD/cel-conformance" cabal test wireform-cel:wireform-cel-conformance
 ```
 
-Over the core language files (everything except the extension libraries, the
-protobuf-enum file, and the type-deduction/unknown-tracking files) the current
-result is:
-
-```
-TOTAL  pass=1124  skip=128  fail=0
-```
-
-All 128 skips are protocol-buffer-message cases (construction, field access,
-wrapper/`Any`/`Struct` conversions). Protobuf **message** values and the
-optional static type-checking phase are the documented gaps; CEL is
-dynamically typed, so evaluation does not depend on the type-checker.
+The runner loads the checkout's protobuf schemas for message fixtures and
+reports pass, skip, and fail counts. It lists excluded extension-library and
+checker files separately. It skips the upstream suite when `CEL_SPEC_DIR`
+is unset and fails if the configured corpus contains zero applicable cases.
 
 ## Notable modules
 
