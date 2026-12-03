@@ -1843,11 +1843,19 @@ changeDataFeedTest = withSystemTempDirectory "wireform-delta-cdf" $ \root -> do
         , V.fromList (map (PN.NRLeaf . PN.LvString) ["update_preimage", "update_postimage"])
         ]
   BS.writeFile (root </> "_change_data" </> "changes.parquet") =<< either fail pure (PN.buildNestedFile physicalFields columns)
-  write "4" "104" (remove "original.parquet" "true" "" <> add "unread.parquet" "true" ""
-    <> "{\"cdc\":{\"path\":\"_change_data/changes.parquet\",\"size\":1,\"partitionValues\":{},\"dataChange\":false}}\n")
+  let cdc = "{\"cdc\":{\"path\":\"_change_data/changes.parquet\",\"size\":1,\"partitionValues\":{},\"dataChange\":false}}\n"
+  write "4" "104" (remove "original.parquet" "true" "" <> add "unread.parquet" "true" "" <> cdc)
   readChanges 4 4 >>= (`shouldBe` [(20, "update_preimage", 4, 104000), (120, "update_postimage", 4, 104000)])
   write "5" "105" (remove "unread.parquet" "false" "" <> add "also-unread.parquet" "false" "")
   readChanges 5 5 >>= (`shouldBe` [])
+  let inserted = add "original.parquet" "true" stats
+      removed = remove "also-unread.parquet" "false" ""
+  forM_ [inserted <> removed, removed <> inserted, removed <> cdc <> inserted] $ \body -> do
+    write "6" "106" body
+    (_, stream) <- Scan.scanChangeDataFeed root 6 (Just 6) >>= either fail pure
+    iterIOToList (iterIOTake 1 stream) >>= \case
+      Left err -> err `shouldBe` (commit "6" <> ": Delta.Scan: add and remove actions must use the same dataChange flag within a commit")
+      Right _ -> expectationFailure "CDF accepted a commit with mixed dataChange flags"
 
 
 changeFeedSchemaTest :: IO ()

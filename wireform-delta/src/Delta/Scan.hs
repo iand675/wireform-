@@ -152,7 +152,9 @@ scanWithSchema offset table schema =
 
 -- | Stream change rows over an inclusive version range. An omitted end
 -- fixes the range at the latest observed version. The output uses the
--- end snapshot's schema followed by the three Delta CDF columns.
+-- end snapshot's schema followed by the three Delta CDF columns. A commit
+-- whose add and remove actions disagree on @dataChange@ fails before
+-- yielding any rows from that commit.
 scanChangeDataFeed :: FilePath -> Word64 -> Maybe Word64 -> IO (Either String (AT.Schema, IterIO DataBatch))
 scanChangeDataFeed = scanChangeDataFeedWithPartitionOffset (\_ _ -> Just 0)
 
@@ -254,17 +256,32 @@ fileChanges :: DeltaCommit -> Either String [ChangeFile]
 fileChanges entry = do
   let after = dcAfter entry
       actions = dcFileActions entry
-      cdcs = foldr (\action rest -> case action of ActionCdc cdc -> cdc : rest; _ -> rest) [] actions
       config = tsMetaData after >>= Map.lookup "delta.enableChangeDataFeed" . mdConfiguration
       enabled protocol = case pMinWriterVersion protocol of
         7 -> "changeDataFeed" `elem` pWriterFeatures protocol
         version -> version >= 4 && version <= 6
   unless (config == Just "true" && maybe False enabled (tsProtocol after)) $
     Left "Delta.Scan: change data feed was disabled at this version"
-  if null cdcs then reverse <$> foldM inferred [] actions else traverse cdcFile cdcs
+  cdcFiles <- collectCdc Nothing [] actions
+  case cdcFiles of
+    [] -> reverse <$> foldM inferred [] actions
+    _ -> Right cdcFiles
   where
     prior = tsFiles (dcBefore entry)
     current = tsFiles (dcAfter entry)
+    collectCdc !expected !files = \case
+      [] -> Right (reverse files)
+      ActionAdd add : rest -> checkFlag expected files (addDataChange add) rest
+      ActionRemove remove : rest -> checkFlag expected files (removeDataChange remove) rest
+      ActionCdc cdc : rest -> do
+        file <- cdcFile cdc
+        collectCdc expected (file : files) rest
+      _ : rest -> collectCdc expected files rest
+    checkFlag expected files changed rest = case expected of
+      Nothing -> collectCdc (Just changed) files rest
+      Just flag
+        | flag == changed -> collectCdc expected files rest
+        | otherwise -> Left "Delta.Scan: add and remove actions must use the same dataChange flag within a commit"
     cdcFile cdc = do
       when (cdcDataChange cdc) (Left "Delta.Scan: a cdc action must have dataChange=false")
       let added = AddAction (cdcPath cdc) (cdcSize cdc) 0 False Nothing Nothing (cdcPartitionValues cdc) (cdcTags cdc) Nothing Nothing Nothing
