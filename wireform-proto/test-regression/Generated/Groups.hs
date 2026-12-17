@@ -65,7 +65,7 @@ import qualified Proto.Schema as PSchema
 -- | Serialized FileDescriptorProto for this .proto file.
 -- Decode with @Proto.Google.Protobuf.Descriptor.decodeMessage@.
 fileDescriptorProtoBytes :: ByteString
-fileDescriptorProtoBytes = "\x0a\x0c\x67\x72\x6f\x75\x70\x73\x2e\x70\x72\x6f\x74\x6f\x22\xf3\x01\x0a\x0d\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x12\x23\x0a\x05\x65\x6e\x74\x72\x79\x18\x01\x20\x01\x28\x0a\x32\x14\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x45\x6e\x74\x72\x79\x12\x23\x0a\x05\x69\x74\x65\x6d\x73\x18\x10\x20\x03\x28\x0a\x32\x14\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x49\x74\x65\x6d\x73\x1a\x78\x0a\x05\x45\x6e\x74\x72\x79\x12\x10\x0a\x05\x66\x69\x72\x73\x74\x18\x01\x20\x01\x28\x05\x3a\x01\x37\x12\x0e\x0a\x06\x73\x65\x63\x6f\x6e\x64\x18\x02\x20\x01\x28\x05\x12\x2b\x0a\x06\x6e\x65\x73\x74\x65\x64\x18\x03\x20\x01\x28\x0a\x32\x1b\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x45\x6e\x74\x72\x79\x2e\x4e\x65\x73\x74\x65\x64\x1a\x20\x0a\x06\x4e\x65\x73\x74\x65\x64\x12\x16\x0a\x07\x70\x72\x65\x73\x65\x6e\x74\x18\x01\x20\x01\x28\x08\x3a\x05\x66\x61\x6c\x73\x65\x1a\x17\x0a\x05\x49\x74\x65\x6d\x73\x12\x0e\x0a\x04\x74\x65\x78\x74\x18\x01\x20\x01\x28\x09\x3a\x00\x2a\x05\x08\x64\x10\xc8\x01\x22\x25\x0a\x04\x4e\x6f\x74\x65\x12\x0d\x0a\x05\x66\x69\x72\x73\x74\x18\x01\x20\x01\x28\x05\x12\x0e\x0a\x06\x73\x65\x63\x6f\x6e\x64\x18\x02\x20\x01\x28\x05\x22\x16\x0a\x05\x45\x78\x74\x72\x61\x12\x0d\x0a\x05\x63\x6f\x75\x6e\x74\x18\x01\x20\x01\x28\x05\x22\x90\x01\x0a\x0d\x4f\x6e\x65\x6f\x66\x44\x65\x66\x61\x75\x6c\x74\x73\x12\x2d\x0a\x05\x73\x74\x61\x74\x65\x18\x01\x20\x01\x28\x0e\x32\x14\x2e\x4f\x6e\x65\x6f\x66\x44\x65\x66\x61\x75\x6c\x74\x73\x2e\x53\x74\x61\x74\x65\x3a\x06\x53\x45\x43\x4f\x4e\x44\x48\x00\x12\x0f\x0a\x03\x72\x61\x77\x18\x02\x20\x01\x28\x0c\x3a\x00\x48\x00\x12\x14\x0a\x05\x63\x6f\x75\x6e\x74\x18\x03\x20\x01\x28\x11\x3a\x03\x2d\x31\x35\x48\x00\x22\x1c\x0a\x05\x53\x74\x61\x74\x65\x12\x07\x0a\x05\x46\x49\x52\x53\x54\x12\x0a\x0a\x06\x53\x45\x43\x4f\x4e\x44\x10\x01\x42\x0b\x0a\x09\x73\x65\x6c\x65\x63\x74\x69\x6f\x6e\x3a\x23\x0a\x04\x6e\x6f\x74\x65\x12\x0e\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x18\x64\x20\x01\x28\x0a\x32\x05\x2e\x4e\x6f\x74\x65\x3a\x25\x0a\x05\x65\x78\x74\x72\x61\x12\x0e\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x18\x65\x20\x03\x28\x0a\x32\x06\x2e\x45\x78\x74\x72\x61\x62\x06\x70\x72\x6f\x74\x6f\x32"
+fileDescriptorProtoBytes = "\x0a\x0c\x67\x72\x6f\x75\x70\x73\x2e\x70\x72\x6f\x74\x6f\x22\xf3\x01\x0a\x0d\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x12\x23\x0a\x05\x65\x6e\x74\x72\x79\x18\x01\x20\x01\x28\x0a\x32\x14\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x45\x6e\x74\x72\x79\x12\x23\x0a\x05\x69\x74\x65\x6d\x73\x18\x10\x20\x03\x28\x0a\x32\x14\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x49\x74\x65\x6d\x73\x1a\x78\x0a\x05\x45\x6e\x74\x72\x79\x12\x10\x0a\x05\x66\x69\x72\x73\x74\x18\x01\x20\x01\x28\x05\x3a\x01\x37\x12\x0e\x0a\x06\x73\x65\x63\x6f\x6e\x64\x18\x02\x20\x01\x28\x05\x12\x2b\x0a\x06\x6e\x65\x73\x74\x65\x64\x18\x03\x20\x01\x28\x0a\x32\x1b\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x2e\x45\x6e\x74\x72\x79\x2e\x4e\x65\x73\x74\x65\x64\x1a\x20\x0a\x06\x4e\x65\x73\x74\x65\x64\x12\x16\x0a\x07\x70\x72\x65\x73\x65\x6e\x74\x18\x01\x20\x01\x28\x08\x3a\x05\x66\x61\x6c\x73\x65\x1a\x17\x0a\x05\x49\x74\x65\x6d\x73\x12\x0e\x0a\x04\x74\x65\x78\x74\x18\x01\x20\x01\x28\x09\x3a\x00\x2a\x05\x08\x64\x10\xc8\x01\x22\x25\x0a\x04\x4e\x6f\x74\x65\x12\x0d\x0a\x05\x66\x69\x72\x73\x74\x18\x01\x20\x01\x28\x05\x12\x0e\x0a\x06\x73\x65\x63\x6f\x6e\x64\x18\x02\x20\x01\x28\x05\x22\x16\x0a\x05\x45\x78\x74\x72\x61\x12\x0d\x0a\x05\x63\x6f\x75\x6e\x74\x18\x01\x20\x01\x28\x05\x22\x90\x01\x0a\x0d\x4f\x6e\x65\x6f\x66\x44\x65\x66\x61\x75\x6c\x74\x73\x12\x2d\x0a\x05\x73\x74\x61\x74\x65\x18\x01\x20\x01\x28\x0e\x32\x14\x2e\x4f\x6e\x65\x6f\x66\x44\x65\x66\x61\x75\x6c\x74\x73\x2e\x53\x74\x61\x74\x65\x3a\x06\x53\x45\x43\x4f\x4e\x44\x48\x00\x12\x0f\x0a\x03\x72\x61\x77\x18\x02\x20\x01\x28\x0c\x3a\x00\x48\x00\x12\x14\x0a\x05\x63\x6f\x75\x6e\x74\x18\x03\x20\x01\x28\x11\x3a\x03\x2d\x31\x35\x48\x00\x22\x1c\x0a\x05\x53\x74\x61\x74\x65\x12\x07\x0a\x05\x46\x49\x52\x53\x54\x12\x0a\x0a\x06\x53\x45\x43\x4f\x4e\x44\x10\x01\x42\x0b\x0a\x09\x73\x65\x6c\x65\x63\x74\x69\x6f\x6e\x22\x20\x0a\x10\x4c\x65\x67\x61\x63\x79\x4d\x65\x73\x73\x61\x67\x65\x53\x65\x74\x2a\x08\x08\x04\x10\xff\xff\xff\xff\x07\x3a\x02\x08\x01\x22\x76\x0a\x17\x4c\x65\x67\x61\x63\x79\x4d\x65\x73\x73\x61\x67\x65\x53\x65\x74\x50\x61\x79\x6c\x6f\x61\x64\x12\x0d\x0a\x05\x66\x69\x72\x73\x74\x18\x01\x20\x01\x28\x05\x12\x0e\x0a\x06\x73\x65\x63\x6f\x6e\x64\x18\x02\x20\x01\x28\x05\x32\x3c\x0a\x07\x70\x61\x79\x6c\x6f\x61\x64\x12\x11\x2e\x4c\x65\x67\x61\x63\x79\x4d\x65\x73\x73\x61\x67\x65\x53\x65\x74\x18\x64\x20\x01\x28\x0b\x32\x18\x2e\x4c\x65\x67\x61\x63\x79\x4d\x65\x73\x73\x61\x67\x65\x53\x65\x74\x50\x61\x79\x6c\x6f\x61\x64\x3a\x23\x0a\x04\x6e\x6f\x74\x65\x12\x0e\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x18\x64\x20\x01\x28\x0a\x32\x05\x2e\x4e\x6f\x74\x65\x3a\x25\x0a\x05\x65\x78\x74\x72\x61\x12\x0e\x2e\x47\x72\x6f\x75\x70\x45\x6e\x76\x65\x6c\x6f\x70\x65\x18\x65\x20\x03\x28\x0a\x32\x06\x2e\x45\x78\x74\x72\x61\x62\x06\x70\x72\x6f\x74\x6f\x32"
 
 
 data GroupEnvelope = GroupEnvelope
@@ -866,3 +866,176 @@ instance Semigroup OneofDefaults where
 
 instance Monoid OneofDefaults where
   mempty = defaultOneofDefaults
+
+data LegacyMessageSet = LegacyMessageSet
+  { legacyMessageSetUnknownFields :: ![UnknownField]
+  }
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass NFData
+
+defaultLegacyMessageSet :: LegacyMessageSet
+defaultLegacyMessageSet = LegacyMessageSet
+  { legacyMessageSetUnknownFields = []
+  }
+
+instance MessageEncode LegacyMessageSet where
+  buildMessage msg =
+    encodeMessageSetFields msg.legacyMessageSetUnknownFields
+
+instance MessageSize LegacyMessageSet where
+  messageSize msg =
+    messageSetFieldsSize msg.legacyMessageSetUnknownFields
+
+instance MessageDecode LegacyMessageSet where
+  {-# INLINE messageDecoder #-}
+  messageDecoder = LegacyMessageSet <$> decodeMessageSetFields
+
+instance ProtoMessage LegacyMessageSet where
+  protoMessageName _ = "LegacyMessageSet"
+  protoPackageName _ = ""
+  protoDefaultValue = defaultLegacyMessageSet
+  protoFileDescriptorBytes _ = fileDescriptorProtoBytes
+  protoFieldDescriptors _ = Map.fromList
+    []
+
+instance Given PJExt.ExtensionRegistry => IsMessage LegacyMessageSet
+
+instance Given PJExt.ExtensionRegistry => Aeson.ToJSON LegacyMessageSet where
+  toJSON msg = jsonObject
+      (PJExt.extensionEntriesForJson (given :: PJExt.ExtensionRegistry) "LegacyMessageSet" msg.legacyMessageSetUnknownFields)
+
+instance Given PJExt.ExtensionRegistry => Aeson.FromJSON LegacyMessageSet where
+  parseJSON = Aeson.withObject "LegacyMessageSet" $ \obj -> do
+      exts <- either fail pure (PJExt.parseExtensionsFromJson (given :: PJExt.ExtensionRegistry) "LegacyMessageSet" obj)
+      pure defaultLegacyMessageSet
+        { legacyMessageSetUnknownFields = exts
+        }
+
+instance Hashable LegacyMessageSet where
+  hashWithSalt salt _ = salt
+
+instance Proto.Extension.HasExtensions LegacyMessageSet where
+  messageUnknownFields = legacyMessageSetUnknownFields
+  setMessageUnknownFields !ufs msg = msg { legacyMessageSetUnknownFields = ufs }
+
+instance Semigroup LegacyMessageSet where
+  a <> b = LegacyMessageSet
+    { legacyMessageSetUnknownFields = a.legacyMessageSetUnknownFields <> b.legacyMessageSetUnknownFields
+    }
+
+instance Monoid LegacyMessageSet where
+  mempty = defaultLegacyMessageSet
+
+data LegacyMessageSetPayload = LegacyMessageSetPayload
+  { legacyMessageSetPayloadFirst :: !(Maybe Int32)
+  , legacyMessageSetPayloadSecond :: !(Maybe Int32)
+  , legacyMessageSetPayloadUnknownFields :: ![UnknownField]
+  }
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass NFData
+
+legacyMessageSetPayload :: Proto.Extension.Extension LegacyMessageSet ByteString
+legacyMessageSetPayload = Proto.Extension.Extension
+  { Proto.Extension.extNumber = 100
+  , Proto.Extension.extType   = Proto.Extension.ExtMessage
+  }
+
+registerExt_LegacyMessageSetPayload_payload :: PJExt.ExtensionRegistry
+registerExt_LegacyMessageSetPayload_payload = PJExt.registerTypedExtensionJson "LegacyMessageSet" "LegacyMessageSetPayload.payload" legacyMessageSetPayload
+
+defaultLegacyMessageSetPayload :: LegacyMessageSetPayload
+defaultLegacyMessageSetPayload = LegacyMessageSetPayload
+  { legacyMessageSetPayloadFirst = Nothing
+  , legacyMessageSetPayloadSecond = Nothing
+  , legacyMessageSetPayloadUnknownFields = []
+  }
+
+instance MessageEncode LegacyMessageSetPayload where
+  buildMessage msg =
+    (maybe mempty (\v -> archVarint 8 (fromIntegral v)) msg.legacyMessageSetPayloadFirst)
+    <> (maybe mempty (\v -> archVarint 16 (fromIntegral v)) msg.legacyMessageSetPayloadSecond)
+    <> encodeUnknownFields msg.legacyMessageSetPayloadUnknownFields
+
+instance MessageSize LegacyMessageSetPayload where
+  messageSize msg =
+    (maybe 0 (\v -> archVarintSize (fromIntegral v)) msg.legacyMessageSetPayloadFirst)
+    + (maybe 0 (\v -> archVarintSize (fromIntegral v)) msg.legacyMessageSetPayloadSecond)
+    + unknownFieldsSize msg.legacyMessageSetPayloadUnknownFields
+
+instance MessageDecode LegacyMessageSetPayload where
+  {-# INLINE messageDecoder #-}
+  messageDecoder = loop Nothing Nothing []
+    where
+      loop acc_0 acc_1 acc_unknown_ = withTagM
+        (pure (LegacyMessageSetPayload {legacyMessageSetPayloadFirst = acc_0, legacyMessageSetPayloadSecond = acc_1, legacyMessageSetPayloadUnknownFields = reverse acc_unknown_}))
+        (\fn wt -> case fn of
+          1 | wt == 0 -> do
+            v <- (fromIntegral <$> decodeFieldVarint)
+            loop (Just v) acc_1 acc_unknown_
+          2 | wt == 0 -> do
+            v <- (fromIntegral <$> decodeFieldVarint)
+            loop acc_0 (Just v) acc_unknown_
+          _ -> do
+            uf <- captureUnknownField fn (toEnum wt)
+            loop acc_0 acc_1 (uf : acc_unknown_))
+
+instance ProtoMessage LegacyMessageSetPayload where
+  protoMessageName _ = "LegacyMessageSetPayload"
+  protoPackageName _ = ""
+  protoDefaultValue = defaultLegacyMessageSetPayload
+  protoFileDescriptorBytes _ = fileDescriptorProtoBytes
+  protoFieldDescriptors _ = Map.fromList
+    [ (1, SomeField FieldDescriptor
+        { fdName = "first"
+        , fdNumber = 1
+        , fdTypeDesc = ScalarType Int32Field
+        , fdLabel = LabelOptional
+        , fdGet = legacyMessageSetPayloadFirst
+        , fdSet = \v m -> m { legacyMessageSetPayloadFirst = v }
+        }), (2, SomeField FieldDescriptor
+        { fdName = "second"
+        , fdNumber = 2
+        , fdTypeDesc = ScalarType Int32Field
+        , fdLabel = LabelOptional
+        , fdGet = legacyMessageSetPayloadSecond
+        , fdSet = \v m -> m { legacyMessageSetPayloadSecond = v }
+        })
+    ]
+
+instance IsMessage LegacyMessageSetPayload
+
+instance Aeson.ToJSON LegacyMessageSetPayload where
+  toJSON msg = jsonObject
+      (concat
+        [ maybe [] (\value -> [( "first"
+        , Aeson.toJSON value )]) msg.legacyMessageSetPayloadFirst
+        , maybe [] (\value -> [( "second"
+        , Aeson.toJSON value )]) msg.legacyMessageSetPayloadSecond
+        ])
+
+instance Aeson.FromJSON LegacyMessageSetPayload where
+  parseJSON = Aeson.withObject "LegacyMessageSetPayload" $ \obj -> do
+    fld_legacyMessageSetPayloadFirst <- PJ.parseFieldMaybeWith PJ.protoInt32FromJSON obj "first"
+    fld_legacyMessageSetPayloadSecond <- PJ.parseFieldMaybeWith PJ.protoInt32FromJSON obj "second"
+    pure defaultLegacyMessageSetPayload
+      { legacyMessageSetPayloadFirst = fld_legacyMessageSetPayloadFirst
+      , legacyMessageSetPayloadSecond = fld_legacyMessageSetPayloadSecond
+      , legacyMessageSetPayloadUnknownFields = []
+      }
+
+instance Hashable LegacyMessageSetPayload where
+  hashWithSalt salt msg = hashWithSalt (hashWithSalt (salt) msg.legacyMessageSetPayloadFirst) msg.legacyMessageSetPayloadSecond
+
+instance Proto.Extension.HasExtensions LegacyMessageSetPayload where
+  messageUnknownFields = legacyMessageSetPayloadUnknownFields
+  setMessageUnknownFields !ufs msg = msg { legacyMessageSetPayloadUnknownFields = ufs }
+
+instance Semigroup LegacyMessageSetPayload where
+  a <> b = LegacyMessageSetPayload
+    { legacyMessageSetPayloadFirst = case b.legacyMessageSetPayloadFirst of { Nothing -> a.legacyMessageSetPayloadFirst; x -> x }
+    , legacyMessageSetPayloadSecond = case b.legacyMessageSetPayloadSecond of { Nothing -> a.legacyMessageSetPayloadSecond; x -> x }
+    , legacyMessageSetPayloadUnknownFields = a.legacyMessageSetPayloadUnknownFields <> b.legacyMessageSetPayloadUnknownFields
+    }
+
+instance Monoid LegacyMessageSetPayload where
+  mempty = defaultLegacyMessageSetPayload

@@ -127,6 +127,7 @@ import Proto.Google.Protobuf.Descriptor (FileDescriptorProto (..))
 import Proto.IDL.AST
 import Proto.IDL.Annotations (lookupSimpleOption, optionAsString)
 import Proto.IDL.Descriptor (descriptorTypeDefinitions, fileDescriptorToAST, resolveProtoName, serializeFileDescriptorWithImports)
+import Proto.IDL.Inspect (messageSetWireFormat)
 import Proto.IDL.Options
 import Proto.IDL.Options.Custom (emptyCustomOptionRegistry, extractExtensionOptions, registerCustomOption)
 import Proto.IDL.Parser.Resolver (ResolvedProto (..), importClosure)
@@ -1352,7 +1353,9 @@ genEncodeInstance ctx scope msg =
            vsep
              [ txt "buildMessage msg ="
              , indent 2 $ case fields of
-                 [] -> txt "encodeUnknownFields " <> pretty unknownAcc
+                 []
+                   | messageSetWireFormat msg == Just True -> txt "encodeMessageSetFields " <> pretty unknownAcc
+                   | otherwise -> txt "encodeUnknownFields " <> pretty unknownAcc
                  _ ->
                    vsep
                      ( zipWith (genFieldBuild ctx) [0 ..] fields
@@ -1574,7 +1577,9 @@ genSizeInstance ctx scope msg =
            vsep
              [ txt "messageSize msg ="
              , indent 2 $ case fields of
-                 [] -> txt "unknownFieldsSize " <> pretty unknownAcc
+                 []
+                   | messageSetWireFormat msg == Just True -> txt "messageSetFieldsSize " <> pretty unknownAcc
+                   | otherwise -> txt "unknownFieldsSize " <> pretty unknownAcc
                  _ ->
                    vsep
                      ( zipWith (genFieldSizeExpr ctx) [0 ..] fields
@@ -1762,6 +1767,14 @@ genSizeOneof ctx scope _fn accessor ood =
 -- ---------------------------------------------------------------------------
 
 genDecodeInstance :: GenCtx -> [Text] -> MessageDef -> Doc ann
+genDecodeInstance ctx scope msg
+  | messageSetWireFormat msg == Just True
+  , null (extractAllFields ctx scope (msgElements msg)) =
+      vsep
+        [ instanceHead "MessageDecode" (scopedTypeName scope)
+        , indent 2 $ txt "{-# INLINE messageDecoder #-}"
+        , indent 2 $ txt "messageDecoder = " <> pretty (scopedTypeName scope) <> txt " <$> decodeMessageSetFields"
+        ]
 genDecodeInstance ctx scope msg =
   let tyN = scopedTypeName scope
       fields = extractAllFields ctx scope (msgElements msg)

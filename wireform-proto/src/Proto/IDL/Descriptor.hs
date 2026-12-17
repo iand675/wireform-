@@ -52,7 +52,7 @@ import Proto.Encode (encodeMessage)
 import Proto.Google.Protobuf.Descriptor
 import Proto.IDL.AST
 import Proto.IDL.Annotations (lookupSimpleOption, optionAsBool, optionAsString)
-import Proto.IDL.Inspect (messageOptions)
+import Proto.IDL.Inspect (messageOptions, messageSetWireFormat)
 import Proto.IDL.Parser.Lexer (boolLiteral, bytesLiteral, floatLiteral, intLiteral)
 import Proto.IDL.Parser.Resolver (importClosure)
 import Proto.IDL.Print (escapeProtoBytes, printConstant, printProtoFloat)
@@ -165,12 +165,14 @@ astToDescriptorIn syntax definitions parent msg =
     , dpField = V.fromList fieldDescriptors
     , dpNestedType = V.fromList (concatMap extractNested (msgElements msg))
     , dpEnumType = V.fromList (concatMap extractEnum (msgElements msg))
+    , dpOptions = fmap (\enabled -> defaultMessageOptions {moMessageSetWireFormat = enabled}) messageSet
     , dpOneofDecl = V.fromList (realOneofs <> syntheticOneofs)
     , dpExtensionRange = V.fromList (concatMap extractRanges (msgElements msg))
     , dpExtension = V.fromList (concatMap extractExtensions (msgElements msg))
     }
   where
     scope = scopedName parent (msgName msg)
+    messageSet = messageSetWireFormat msg
     realOneofs = concatMap extractOneof (msgElements msg)
     (fieldDescriptors, syntheticOneofs) = addSyntheticOneofs realOneofs (fields 0 (msgElements msg))
     fields _ [] = []
@@ -193,7 +195,7 @@ astToDescriptorIn syntax definitions parent msg =
 
     extractOneof (MEOneof od) = [defaultOneofDescriptorProto {odpName = oneofName od}]
     extractOneof _ = []
-    extractRanges (MEExtensions ranges _) = fmap extensionRangeDescriptor ranges
+    extractRanges (MEExtensions ranges _) = fmap (extensionRangeDescriptor (messageSet == Just True)) ranges
     extractRanges _ = []
     extractExtensions (MEExtend owner extensionFields) = fmap (extensionDescriptor definitions scope owner) extensionFields
     extractExtensions _ = []
@@ -315,14 +317,19 @@ resolveProtoName known scope name = case T.stripPrefix "." name of
       | otherwise = resolve (T.dropEnd 1 (fst (T.breakOnEnd "." prefix)))
 
 
-extensionRangeDescriptor :: ExtensionRange -> DescriptorProtoExtensionRange
-extensionRangeDescriptor range =
+extensionRangeDescriptor :: Bool -> ExtensionRange -> DescriptorProtoExtensionRange
+extensionRangeDescriptor messageSet range =
   defaultDescriptorProtoExtensionRange
     { dperStart = fromIntegral (extStart range)
     , dperEnd = case extEnd range of
         ExtBoundNum end -> fromIntegral end + 1
-        ExtBoundMax -> 536870912
+        ExtBoundMax -> extensionRangeLimit messageSet
     }
+
+
+extensionRangeLimit :: Bool -> Int32
+extensionRangeLimit True = maxBound
+extensionRangeLimit False = 536870912
 
 
 mapToFieldDescriptor :: Text -> MapField -> FieldDescriptorProto
@@ -689,10 +696,14 @@ descriptorToMessageIn syntax parent dp =
     { msgExt = ()
     , msgDoc = Nothing
     , msgName = dpName dp
-    , msgElements = fieldElems <> nestedElems <> enumElems <> extensions
+    , msgElements = options <> fieldElems <> nestedElems <> enumElems <> extensions
     }
   where
     scope = scopedName parent (dpName dp)
+    messageSet = maybe False moMessageSetWireFormat (dpOptions dp)
+    options
+      | messageSet = [MEOption (OptionDef () (OptionName [SimpleOption "message_set_wire_format"]) (CBool True))]
+      | otherwise = []
     allFields = V.toList (dpField dp)
     nested = V.toList (dpNestedType dp)
     isMapEntry = maybe False moMapEntry . dpOptions
@@ -731,7 +742,7 @@ descriptorToMessageIn syntax parent dp =
       in (if null ranges then [] else [MEExtensions ranges []])
            <> fmap (uncurry MEExtend) (descriptorExtensions (dpExtension dp))
     toRange range = ExtensionRange (fromIntegral (dperStart range))
-      (if dperEnd range == 536870912 then ExtBoundMax else ExtBoundNum (fromIntegral (dperEnd range) - 1))
+      (if dperEnd range == extensionRangeLimit messageSet then ExtBoundMax else ExtBoundNum (fromIntegral (dperEnd range) - 1))
 
 
 descriptorExtensions :: V.Vector FieldDescriptorProto -> [(Text, [FieldDef])]

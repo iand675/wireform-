@@ -44,6 +44,7 @@ module Proto.IDL.Inspect (
   -- * Option queries
   fileOptions,
   messageOptions,
+  messageSetWireFormat,
   fieldOptionsOf,
 
   -- * Import queries
@@ -62,6 +63,7 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Proto.IDL.AST
+import Proto.IDL.Annotations (lookupSimpleOption, optionAsBool)
 
 
 -- | All top-level and nested message definitions, flattened.
@@ -267,6 +269,12 @@ messageOptions msg = mapMaybe go (msgElements msg)
   where
     go (MEOption opt) = Just opt
     go _ = Nothing
+
+
+-- | The explicit setting of the legacy MessageSet wire format option.
+messageSetWireFormat :: MessageDef -> Maybe Bool
+messageSetWireFormat msg =
+  lookupSimpleOption "message_set_wire_format" (messageOptions msg) >>= optionAsBool
 
 
 -- | Options on a specific field.

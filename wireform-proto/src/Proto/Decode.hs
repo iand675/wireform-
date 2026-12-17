@@ -95,6 +95,11 @@ module Proto.Decode (
   decodeUnknownFields,
   encodeUnknownFields,
 
+  -- * Legacy MessageSet codecs for generated messages
+  decodeMessageSetFields,
+  encodeMessageSetFields,
+  messageSetFieldsSize,
+
   -- * Re-exports for generated code
   Decoder,
   DecodeResult (..),
@@ -749,6 +754,70 @@ encodeUnknownFields = foldMap encodeOne
       putTag fn WireLengthDelimited <> putLengthDelimited val
     encodeOne (UnknownGroup fn body) =
       putTag fn WireStartGroup <> B.byteStringCopy body <> putTag fn WireEndGroup
+
+
+{- | A MessageSet item wraps a type id and a length-delimited extension.
+Store each occurrence under its real field number so the regular extension
+accessor can merge message payloads in wire order. Accept ordinary
+length-delimited extension records in that same order.
+-}
+decodeMessageSetFields :: Decoder [UnknownField]
+decodeMessageSetFields = fields []
+  where
+    fields acc = withTagM (pure (reverse acc)) $ \fn wire -> case (fn, toEnum wire) of
+      (1, WireStartGroup) -> item acc (-1) UNothing
+      (_, wt) -> do
+        field <- captureUnknownField fn wt
+        fields (field : acc)
+
+    -- The first id and first payload in one item win, in either order.
+    -- A new item starts a new occurrence even when the id is the same.
+    -- An unread id is -1; an out-of-range id is recorded as 0.
+    item acc !typeId !payload = withTagM (decodeFail UnexpectedEnd) $ \fn wire ->
+      case (fn, toEnum wire) of
+        (1, WireEndGroup)
+          | typeId > 0, UJust bytes <- payload ->
+              fields (UnknownLenDelim typeId bytes : acc)
+          | otherwise -> fields acc
+        (2, WireVarint)
+          | typeId < 0 -> do
+              n <- getVarint
+              let number = if n <= fromIntegral (maxBound :: Int32) then fromIntegral n else 0
+              item acc number payload
+        (3, WireLengthDelimited)
+          | UNothing <- payload -> do
+              bytes <- getLengthDelimited
+              item acc typeId (UJust bytes)
+        _ -> skipTaggedWireType fn wire >> item acc typeId payload
+
+
+-- | Write each stored extension occurrence in MessageSet group form.
+encodeMessageSetFields :: [UnknownField] -> B.Builder
+encodeMessageSetFields = foldMap encodeOne
+  where
+    encodeOne (UnknownLenDelim n payload) =
+      putTag 1 WireStartGroup
+        <> putTag 2 WireVarint
+        <> putVarint (fromIntegral n)
+        <> putTag 3 WireLengthDelimited
+        <> putLengthDelimited payload
+        <> putTag 1 WireEndGroup
+    encodeOne field = encodeUnknownFields [field]
+
+
+-- | Size of the MessageSet group encoding.
+messageSetFieldsSize :: [UnknownField] -> Int
+messageSetFieldsSize = foldl' (\acc field -> acc + sizeOne field) 0
+  where
+    sizeOne (UnknownLenDelim n payload) =
+      let bytes = BS.length payload
+      in 2 * tagSize 1
+           + tagSize 2
+           + varintSize (fromIntegral n)
+           + tagSize 3
+           + varintSize (fromIntegral bytes)
+           + bytes
+    sizeOne field = unknownFieldsSize [field]
 
 
 -- | Decode a map entry (key=field1, value=field2) from a length-delimited chunk.

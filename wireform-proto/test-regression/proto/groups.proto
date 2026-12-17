@@ -35,3 +35,17 @@ message OneofDefaults {
     sint32 count = 3 [default = -15];
   }
 }
+
+message LegacyMessageSet {
+  option message_set_wire_format = true;
+  extensions 4 to max;
+}
+
+message LegacyMessageSetPayload {
+  optional int32 first = 1;
+  optional int32 second = 2;
+
+  extend LegacyMessageSet {
+    optional LegacyMessageSetPayload payload = 100;
+  }
+}

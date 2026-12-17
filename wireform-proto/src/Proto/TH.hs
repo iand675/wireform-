@@ -164,6 +164,7 @@ import Proto.CodeGen (
  )
 import Proto.CodeGen.Hooks
 import Proto.Decode qualified as Decode
+import Proto.Encode qualified as Encode
 import Proto.Extension qualified as Ext
 -- Well-Known-Type modules. Imported here so 'lookupWkt' can hand back
 -- fully-resolved (quoted) 'Name's for the WKT types it references, which
@@ -180,6 +181,7 @@ import Proto.Google.Protobuf.Wrappers qualified as WktWrappers
 import Proto.IDL.AST
 import Proto.IDL.Annotations (lookupSimpleOption, optionAsString)
 import Proto.IDL.Descriptor (descriptorTypeDefinitions, serializeFileDescriptorWithImports)
+import Proto.IDL.Inspect (messageSetWireFormat)
 import Proto.IDL.Options.Custom (emptyCustomOptionRegistry, extractExtensionOptions, registerCustomOption)
 import Proto.IDL.Parser (parseProtoFile, renderParseError)
 import Proto.IDL.Parser.Resolver (ResolvedProto (..))
@@ -660,7 +662,7 @@ messageToDecls'' scopeCtx cfg hooks msg = do
   -- splice fails with a clear message rather than silently
   -- generating broken code.
   pfs <- traverse (fieldSpecToProtoField childScope) fields
-  codecDecs <- messageCodecsViaBridge childScope
+  codecDecs <- messageCodecsViaBridge childScope (messageSetWireFormat msg == Just True)
     (Map.findWithDefault [] fqName (scVerifiedStringExtensions scopeCtx)) tyName pfs
   hasExtDec <- mkHasExtensionsInstance childScope tyName
   hookDecls <- thOnMessage hooks hookCtx
@@ -803,18 +805,35 @@ triple via 'Proto.Internal.Derive.synthesiseProtoInstancesWith'
 with unknown-field preservation enabled. Used for every
 'loadProto'-generated message.
 -}
-messageCodecsViaBridge :: ScopeCtx -> [Int] -> Name -> [PDI.ProtoField] -> Q [Dec]
-messageCodecsViaBridge scope verifiedStrings tyName pfs = do
+messageCodecsViaBridge :: ScopeCtx -> Bool -> [Int] -> Name -> [PDI.ProtoField] -> Q [Dec]
+messageCodecsViaBridge scope messageSet verifiedStrings tyName pfs = do
   let meta =
         PDI.MessageMeta
           { PDI.mmUnknownFieldsSel = Just (unknownFieldsName scope tyName)
           , PDI.mmRecordDotReads = scFieldNaming scope == UnprefixedFields
           }
-  enc <- PDI.mkEncodeInstanceWith meta (ConT tyName) pfs
-  siz <- PDI.mkSizeInstanceWith meta (ConT tyName) pfs
-  dec <- PDI.mkDecodeInstanceWithVerifiedStrings verifiedStrings meta (ConT tyName) tyName pfs
+  codecs <-
+    if messageSet && null pfs
+      then
+        [d|
+          instance Encode.MessageEncode $(conT tyName) where
+            buildMessage = Decode.encodeMessageSetFields . Ext.messageUnknownFields
+
+          instance Encode.MessageSize $(conT tyName) where
+            messageSize = Decode.messageSetFieldsSize . Ext.messageUnknownFields
+
+          instance Decode.MessageDecode $(conT tyName) where
+            {-# INLINE messageDecoder #-}
+            messageDecoder = $(conE tyName) <$> Decode.decodeMessageSetFields
+          |]
+      else
+        sequence
+          [ PDI.mkEncodeInstanceWith meta (ConT tyName) pfs
+          , PDI.mkSizeInstanceWith meta (ConT tyName) pfs
+          , PDI.mkDecodeInstanceWithVerifiedStrings verifiedStrings meta (ConT tyName) tyName pfs
+          ]
   semi <- PDI.mkSemigroupInstanceWith meta (ConT tyName) tyName pfs
-  pure [enc, siz, dec, semi]
+  pure (codecs <> [semi])
 
 
 messageHaddock :: MessageDef -> [FieldSpec] -> String

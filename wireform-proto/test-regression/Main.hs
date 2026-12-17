@@ -669,6 +669,48 @@ spec = do
               `shouldBe` BS.pack [170, 6, 1, 0]
       check GG.groupEnvelopeNote GG.groupEnvelopeExtra
       check TH.groupEnvelopeNote TH.groupEnvelopeExtra
+  describe "Legacy MessageSet" $ do
+    let first = BS.pack [8, 99]
+        second = BS.pack [16, 7]
+        item body = BS.pack [11, 16, 100, 26, fromIntegral (BS.length body)] <> body <> BS.singleton 12
+        grouped = item first <> item second <> item BS.empty
+        mixed = BS.pack [162, 6, 2] <> first <> item second <> item BS.empty
+        check
+          :: (MessageDecode a, MessageEncode a, MessageSize a, Ext.HasExtensions a)
+          => Ext.Extension a BS.ByteString -> BS.ByteString -> IO ()
+        check extension wire = do
+          message <- either (fail . show) pure (decodeMessage wire)
+          Ext.getExtension extension message `shouldBe` Just (first <> second)
+          encodeMessageSized message `shouldBe` grouped
+          encodeMessage (Ext.setExtension extension second message) `shouldBe` item second
+          encodeMessage (Ext.clearExtension extension message) `shouldBe` BS.empty
+    it "merges duplicate and mixed-encoding items without losing fields to an empty item" $
+      forM_ [grouped, mixed] $ \wire -> do
+        check GG.legacyMessageSetPayload wire
+        check TH.legacyMessageSetPayload wire
+    it "uses the first payload within an item even when it precedes the type id" $ do
+      let wire = BS.pack [11, 26, 2, 8, 99, 16, 100, 26, 2, 16, 7, 12]
+      sizedCanonical @GG.LegacyMessageSet wire (item first)
+      sizedCanonical @TH.LegacyMessageSet wire (item first)
+    it "requires the closing item tag" $ do
+      let wire = BS.init (item first)
+      decodeMessage @GG.LegacyMessageSet wire `shouldSatisfy` isLeft
+      decodeMessage @TH.LegacyMessageSet wire `shouldSatisfy` isLeft
+    it "retains the MessageSet option and extension limit in both generated descriptors" $ do
+      let descriptors =
+            [ Schema.protoFileDescriptorBytes (Proxy @GG.LegacyMessageSet)
+            , Schema.protoFileDescriptorBytes (Proxy @TH.LegacyMessageSet)
+            ]
+      forM_ descriptors $ \bytes -> do
+        descriptor <- either (fail . show) pure (decodeMessage bytes)
+        let findSet file = V.find ((== "LegacyMessageSet") . Descriptor.dpName) (Descriptor.fdpMessageType file)
+            roundtripped = astToFileDescriptor "groups.proto" (fileDescriptorToAST descriptor)
+        forM_ [descriptor, roundtripped] $ \file -> do
+          message <- maybe (fail "missing MessageSet descriptor") pure (findSet file)
+          fmap Descriptor.moMessageSetWireFormat (Descriptor.dpOptions message) `shouldBe` Just True
+          V.toList (fmap Descriptor.dperEnd (Descriptor.dpExtensionRange message)) `shouldBe` [maxBound]
+        generateModuleTextFromDescriptor defaultGenerateOpts Map.empty descriptor
+          `shouldSatisfy` T.isInfixOf "LegacyMessageSet <$> decodeMessageSetFields"
   describe "Editions message encoding" $ do
     let file = "test-regression/proto/edition_delimited.proto"
         readSource = TIO.readFile file >>= either (fail . show) pure . parseProtoFile file

@@ -1,15 +1,5 @@
-// Stripped vendor of upstream protobuf
-// src/google/protobuf/test_messages_proto2.proto. We drop the
-// proto2 features 'loadProto' doesn't yet support and that the
-// conformance suite doesn't strictly require:
-//
-//   * 'message_set_wire_format' (proto1-era extension layout).
-//
-// The remaining surface (singular optional/required scalars,
-// repeated, packed/unpacked, maps, enums, oneofs, recursive
-// messages, default field values, extensions declarations,
-// and the FieldName1..18 stress-test fields) is the spec area
-// the binary/json conformance suite exercises.
+// Vendored subset of upstream src/google/protobuf/test_messages_proto2.proto
+// for the binary and JSON conformance runner.
 
 syntax = "proto2";
 
@@ -195,6 +185,41 @@ message TestAllTypesProto2 {
   optional group MultiWordGroupField = 204 {
     optional int32 group_int32 = 205;
     optional uint32 group_uint32 = 206;
+  }
+
+  optional MessageSetCorrect message_set_correct = 500;
+
+  message MessageSetCorrect {
+    option message_set_wire_format = true;
+    extensions 4 to max;
+  }
+
+  message MessageSetCorrectExtension1 {
+    optional string str = 25;
+
+    extend MessageSetCorrect {
+      optional MessageSetCorrectExtension1 message_set_extension = 1547769;
+    }
+  }
+
+  message MessageSetCorrectExtension2 {
+    optional int32 i = 9;
+    optional MessageSetCorrect sub_msg = 10;
+
+    extend MessageSetCorrect {
+      optional MessageSetCorrectExtension2 message_set_extension = 4135312;
+    }
+  }
+
+  message ExtensionWithOneof {
+    oneof oneof_field {
+      int32 a = 1;
+      int32 b = 2;
+    }
+
+    extend MessageSetCorrect {
+      optional ExtensionWithOneof extension_with_oneof = 123456789;
+    }
   }
 }
 
